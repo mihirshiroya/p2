@@ -9,13 +9,14 @@ services:
       EF_DEVICE_TOKEN: ${EF_DEVICE_TOKEN:?set a device token}
     ports: ["127.0.0.1:8090:8090"]
   simulator:
-    image: python:3.12-slim
-    working_dir: /data
-    command: python -u /sim/device.py
-    volumes: ["../sim:/sim:ro", "outbox:/data"]
+    build:
+      context: ../sim
+      dockerfile: ../deploy/simulator.Dockerfile
+    volumes: ["../models:/models:ro", "outbox:/data"]
     environment:
       EF_DEVICE_TOKEN: ${EF_DEVICE_TOKEN}
       EF_SERVER: http://server:8090
+      EF_DEMO: "1"
     depends_on: [server]
   web:
     image: node:24-slim

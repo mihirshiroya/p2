@@ -29,3 +29,6 @@ jobs:
       - run: firmware/test.sh
       - run: tools/test-tls.sh
       - run: npm --prefix web test
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: tools/integration.sh

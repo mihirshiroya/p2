@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test"
 import { existsSync } from "node:fs"
-const baseURL = "http://127.0.0.1:5174"
+const baseURL = "http://127.0.0.1:15174"
 export default defineConfig({
   testDir: "e2e",
   timeout: 90000,
@@ -13,8 +13,8 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: "npm run dev -- --host 127.0.0.1 --port 5174 --strictPort",
+    command: "npm run dev -- --host 127.0.0.1 --port 15174 --strictPort",
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
   },
 })

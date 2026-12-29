@@ -1,4 +1,5 @@
 #include "core/api.hpp"
+#include "ipc/pipeline.hpp"
 #include <iostream>
 int main(int argc, char **argv) try {
   std::string cmd = argc > 1 ? argv[1] : "";
@@ -9,6 +10,8 @@ int main(int argc, char **argv) try {
     ef::benchmark(1, n, false, argc > 3 ? argv[3] : "cpu");
   else if (cmd == "bench" && n > 0)
     ef::benchmark(n, 200, true, argc > 3 ? argv[3] : "cpu");
+  else if ((cmd == "pipeline" || cmd == "camera") && n > 0)
+    ef::pipeline(n, argc > 3 ? argv[3] : "cpu", cmd == "camera");
   else
     throw std::invalid_argument(
         "usage: edge-agent probe | infer [0..255] | bench [iterations]");

@@ -37,3 +37,20 @@ Append cpu, gpu or npu to infer or bench after the numeric argument.
 Missing backends fail explicitly. The conformance test compares each available
 backend against 200 synthetic constant images (absolute error ≤0.02). Hardware
 and SDK builds require separate validation on the actual boards.
+
+## Local process pipeline
+
+Run `build/edge/edge-agent pipeline 200 cpu` for alternating dark and bright
+1080p RGB frames, or feed raw RGB24 frames from a camera to stdin, e.g.
+
+```sh
+ffmpeg -f v4l2 -i /dev/video0 -frames:v 60 -s 1920x1080 -pix_fmt rgb24 -f rawvideo - | build/edge/edge-agent camera 60 cpu
+```
+
+Each invocation starts one isolated worker for the requested backend. Capture
+and thresholding overlap with worker preprocessing and inference. A three-slot
+shared anonymous mapping is inherited by the worker. Sequence numbers cross
+a bounded local socket. Slot ownership prevents overwrite until completion.
+Handoff time is from publication to worker receipt, including queueing.
+Capture into mapped memory and transfers to accelerator device memory may
+still copy bytes. No DMA-BUF import or camera hardware is assumed.

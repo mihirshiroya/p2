@@ -1,0 +1,166 @@
+#include "ipc/pipeline.hpp"
+#include "core/api.hpp"
+#include <atomic>
+#include <iostream>
+#include <poll.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace ef {
+namespace {
+enum State { Free, Ready, Reading, Done };
+struct Slot {
+  std::atomic<State> state{Free};
+  int sequence;
+  Clock::time_point start, sent;
+  std::array<unsigned char, 1920 * 1080 * 3> frame;
+  Image tensor;
+};
+static_assert(std::atomic<State>::is_always_lock_free);
+using Ring = std::array<Slot, 3>;
+class Memory {
+public:
+  Ring *ring;
+  Memory() {
+    auto p = mmap(nullptr, sizeof(Ring), PROT_READ | PROT_WRITE,
+                  MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED)
+      throw std::runtime_error("cannot map frame ring");
+    ring = new (p) Ring;
+  }
+  ~Memory() { munmap(ring, sizeof(Ring)); }
+};
+struct Result {
+  int sequence;
+  float score;
+  double handoff, pre, infer;
+};
+template <class T> void put(int fd, const T &msg) {
+  if (send(fd, &msg, sizeof(msg), MSG_NOSIGNAL) != sizeof(msg))
+    throw std::runtime_error("worker channel closed");
+}
+Result get(int fd, int timeout) {
+  pollfd p{fd, POLLIN, 0};
+  Result r;
+  if (poll(&p, 1, timeout) <= 0 || recv(fd, &r, sizeof(r), 0) != sizeof(r))
+    throw std::runtime_error("worker timed out or died");
+  return r;
+}
+void run(int fd, Ring &ring, const Variant &v) {
+  auto backend = open_backend(v.processor);
+  backend->load(v);
+  backend->submit({v.model, std::make_shared<Image>()}).get();
+  put(fd, Result{-1, 0, 0, 0, 0});
+  int seq;
+  while (recv(fd, &seq, sizeof(seq), 0) == sizeof(seq)) {
+    auto received = Clock::now();
+    auto &s = ring.at(seq % ring.size());
+    State expected = Ready;
+    if (!s.state.compare_exchange_strong(expected, Reading) ||
+        s.sequence != seq)
+      throw std::runtime_error("invalid buffer ownership");
+    // Nearest-neighbor RGB24 to normalized grayscale. No IPC payload pixels.
+    for (size_t y = 0; y < 32; y++)
+      for (size_t x = 0; x < 32; x++) {
+        auto offset = (y * 1080 / 32 * 1920 + x * 1920 / 32) * 3;
+        s.tensor[y * 32 + x] =
+            (s.frame[offset] + s.frame[offset + 1] + s.frame[offset + 2]) /
+            765.f;
+      }
+    auto ready = Clock::now();
+    auto view = std::shared_ptr<const Image>(&s.tensor, [](auto *) {});
+    float score = backend->submit({v.model, view}).get();
+    auto end = Clock::now();
+    Result result{seq, score, us(s.sent, received), us(received, ready),
+                  us(ready, end)};
+    s.state.store(Done);
+    put(fd, result);
+  }
+}
+struct Worker {
+  pid_t pid;
+  int fd;
+  Worker(Ring &ring, const Variant &v) {
+    int ends[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends))
+      throw std::runtime_error("socketpair failed");
+    pid = fork();
+    if (pid == 0) {
+      close(ends[0]);
+      try {
+        run(ends[1], ring, v);
+        _exit(0);
+      } catch (const std::exception &e) {
+        std::cerr << e.what() << '\n';
+        _exit(2);
+      }
+    }
+    close(ends[1]);
+    fd = ends[0];
+    if (pid < 0) {
+      close(fd);
+      throw std::runtime_error("fork failed");
+    }
+    try {
+      get(fd, 30000);
+    } catch (...) {
+      stop();
+      throw;
+    }
+  }
+  void stop() {
+    close(fd);
+    kill(pid, SIGKILL);
+    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+    }
+  }
+  ~Worker() { stop(); }
+};
+} // namespace
+void pipeline(int count, std::string processor, bool camera) {
+  Memory memory;
+  auto &ring = *memory.ring;
+  auto variant = manifest(processor);
+  Worker worker(ring, variant);
+  int submitted = 0, completed = 0;
+  while (completed < count) {
+    while (submitted < count && submitted - completed < int(ring.size())) {
+      auto &s = ring.at(submitted % ring.size());
+      if (s.state.load() != Free)
+        throw std::runtime_error("ring full");
+      s.start = Clock::now();
+      if (camera) {
+        if (!std::cin.read(reinterpret_cast<char *>(s.frame.data()),
+                           s.frame.size()))
+          throw std::runtime_error("short RGB24 frame");
+      } else
+        s.frame.fill(submitted % 2 ? 200 : 50);
+      s.sequence = submitted;
+      s.sent = Clock::now();
+      s.state.store(Ready);
+      put(worker.fd, submitted);
+      ++submitted;
+    }
+    auto result = get(worker.fd, 1000);
+    auto &s = ring.at(completed % ring.size());
+    if (result.sequence != completed || s.state.load() != Done)
+      throw std::runtime_error("stale result");
+    auto post = Clock::now();
+    bool detected = result.score >= variant.threshold;
+    auto end = Clock::now();
+    std::cout << std::boolalpha << "{\"sample\":" << completed
+              << ",\"warmup\":false,\"capture_us\":" << us(s.start, s.sent)
+              << ",\"handoff_us\":" << result.handoff
+              << ",\"pre_us\":" << result.pre
+              << ",\"infer_us\":" << result.infer
+              << ",\"post_us\":" << us(post, end)
+              << ",\"total_us\":" << us(s.start, end)
+              << ",\"score\":" << result.score << ",\"detected\":" << detected
+              << "}\n";
+    s.state.store(Free);
+    ++completed;
+  }
+}
+} // namespace ef

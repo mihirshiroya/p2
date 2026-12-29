@@ -5,3 +5,10 @@ contracts:
 
 test-sim: contracts
 	PYTHONPATH=build/proto python3 -m unittest discover -s sim -v
+
+ORT_ROOT ?= $(CURDIR)/build/ort
+.PHONY: test-edge
+test-edge:
+	cmake -S edge -B build/edge -DORT_ROOT=$(ORT_ROOT) -DCMAKE_BUILD_TYPE=Release
+	cmake --build build/edge -j2
+	ctest --test-dir build/edge --output-on-failure --no-tests=error

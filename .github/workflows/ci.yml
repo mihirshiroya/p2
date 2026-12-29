@@ -25,3 +25,4 @@ jobs:
       - run: mvn -B -ntp -f server/pom.xml verify
       - run: npm ci && npm run build
         working-directory: web
+      - run: tools/ort.sh && make test-edge

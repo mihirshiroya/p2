@@ -1,0 +1,16 @@
+**/node_modules/
+dist/
+build/
+target/
+.venv/
+.env
+*.log
+*.pyc
+__pycache__/
+test-results/
+playwright-report/
+.local/
+*.tsbuildinfo
+*.pem
+*.key
+*.sqlite*

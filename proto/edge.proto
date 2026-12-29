@@ -1,0 +1,50 @@
+syntax = "proto3";
+package edgefabric;
+option java_multiple_files = true;
+
+message Capabilities {
+  string id = 1;
+  repeated string processors = 2;
+  uint64 memory_bytes = 3;
+  repeated string runtimes = 4;
+  repeated string precisions = 5;
+  repeated string sensors = 6;
+}
+enum Priority { CRITICAL = 0; REAL_TIME = 1; INTERACTIVE = 2; BATCH = 3; }
+message Job {
+  string model = 1;
+  uint64 sequence = 2;
+  Priority priority = 3;
+  uint64 budget_us = 4;
+  float min_accuracy = 5;
+}
+message Telemetry {
+  string id = 1;
+  string name = 2;
+  string board = 3;
+  repeated string processors = 4;
+  double temperature = 5;
+  double power = 6;
+  double utilization = 7;
+  int32 queue = 8;
+  double p50 = 9;
+  double p95 = 10;
+  double p99 = 11;
+  int32 misses = 12;
+  int32 crashes = 13;
+  string decision = 14;
+  int64 ts = 15;
+  string receipt_json = 16;
+}
+message Deployment {
+  string id = 1;
+  string type = 2;
+  string model_id = 3;
+  string name = 4;
+  uint64 version = 5;
+  string processor = 6;
+  string sha256 = 7;
+  bytes signature = 8;
+}
+message Control { string json = 1; }
+service Ingest { rpc Stream(stream Telemetry) returns (stream Control); }

@@ -15,9 +15,13 @@ int main(int argc, char **argv) try {
     ef::pipeline(n, argc > 3 ? argv[3] : "cpu", cmd == "camera");
   else if (cmd == "schedule")
     ef::schedule_demo();
+  else if (cmd == "fault" || cmd == "hang" || cmd == "crash-loop")
+    ef::pipeline(1, "cpu", false, cmd == "crash-loop" ? 3 : 1, cmd == "hang");
   else
     throw std::invalid_argument(
-        "usage: edge-agent probe | infer [0..255] | bench [iterations]");
+        "usage: edge-agent probe | infer [0..255] | bench [iterations] | "
+        "pipeline [frames] | camera [frames] | schedule | fault | hang | "
+        "crash-loop");
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
   return 1;

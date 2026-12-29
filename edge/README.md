@@ -77,3 +77,15 @@ Without a meter it is null. Heat levels 0–3 correspond to normal through
 critical. The scheduler limits batch depth at warm, suspends batch at hot,
 and admits only critical work at the highest level. Critical work is exempt
 from power capping. The synthetic profile table is for tests only.
+
+## Failure drills
+
+`edge-agent fault` kills a warmed CPU child. `edge-agent hang` stops it
+without closing its socket. The supervisor requires a liveness acknowledgement
+per request (300 ms), then a result (400 ms). It reaps a failed child, starts
+and warms a replacement CPU worker, then resubmits in-flight slots. A failed
+accelerator remains quarantined for the pipeline lifetime. The third failure
+opens the circuit and exits nonzero, exercised by `edge-agent crash-loop`.
+The fault commands measure recovery through receipt of the replacement score.
+The watchdog runs while the supervisor is polling for a result. Camera input
+must continue to arrive, and a cold CPU start may exceed the one-second target.

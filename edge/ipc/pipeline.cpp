@@ -41,25 +41,30 @@ struct Result {
   float score;
   double handoff, pre, infer;
 };
+struct WorkerError : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
 template <class T> void put(int fd, const T &msg) {
   if (send(fd, &msg, sizeof(msg), MSG_NOSIGNAL) != sizeof(msg))
-    throw std::runtime_error("worker channel closed");
+    throw WorkerError("worker channel closed");
 }
 Result get(int fd, int timeout) {
   pollfd p{fd, POLLIN, 0};
   Result r;
   if (poll(&p, 1, timeout) <= 0 || recv(fd, &r, sizeof(r), 0) != sizeof(r))
-    throw std::runtime_error("worker timed out or died");
+    throw WorkerError("worker timed out or died");
   return r;
 }
 void run(int fd, Ring &ring, const Variant &v) {
   auto backend = open_backend(v.processor);
   backend->load(v);
-  backend->submit({v.model, std::make_shared<Image>()}).get();
+  if (backend->submit({v.model, std::make_shared<Image>()}).get() != 0)
+    throw std::runtime_error("worker warm-up failed");
   put(fd, Result{-1, 0, 0, 0, 0});
   int seq;
   while (recv(fd, &seq, sizeof(seq), 0) == sizeof(seq)) {
     auto received = Clock::now();
+    put(fd, Result{-2, 0, 0, 0, 0}); // Liveness acknowledgment for this job.
     auto &s = ring.at(seq % ring.size());
     State expected = Ready;
     if (!s.state.compare_exchange_strong(expected, Reading) ||
@@ -123,70 +128,122 @@ struct Worker {
   ~Worker() { stop(); }
 };
 } // namespace
-void pipeline(int count, std::string processor, bool camera) {
+void pipeline(int count, std::string processor, bool camera, int faults,
+              bool hang) {
   Memory memory;
   auto &ring = *memory.ring;
   auto variant = manifest(processor);
-  Worker worker(ring, variant);
+  auto worker = std::make_unique<Worker>(ring, variant);
   std::array<Profile, 1> profiles{
       {{variant.model, variant.precision, processor, 1, 5000, 0, 0}}};
   auto governor = configured_governor();
   int submitted = 0, completed = 0;
+  int failures = 0;
+  std::optional<Clock::time_point> incident;
+  double recovery_us = 0;
   while (completed < count) {
-    while (submitted < count && submitted - completed < int(ring.size())) {
-      auto &s = ring.at(submitted % ring.size());
-      if (s.state.load() != Free)
-        throw std::runtime_error("ring full");
-      s.start = Clock::now();
-      if (camera) {
-        if (!std::cin.read(reinterpret_cast<char *>(s.frame.data()),
-                           s.frame.size()))
-          throw std::runtime_error("short RGB24 frame");
-      } else
-        s.frame.fill(submitted % 2 ? 200 : 50);
-      s.sequence = submitted;
-      s.sensors = read_sensors();
-      if (s.sensors.temperature)
-        governor.update(*s.sensors.temperature);
-      s.heat = governor.state;
-      auto decision_start = Clock::now();
-      profiles[0].queued = submitted - completed;
-      auto decision = select({variant.model,
-                              {},
-                              Priority::Critical,
-                              decision_start + std::chrono::milliseconds(100)},
-                             profiles, decision_start, governor);
-      if (!decision.placement)
-        throw std::runtime_error(decision.reason);
-      s.sent = Clock::now();
-      s.scheduler_us = us(decision_start, s.sent);
-      s.state.store(Ready);
-      put(worker.fd, submitted);
-      ++submitted;
+    try {
+      while (submitted < count && submitted - completed < int(ring.size())) {
+        auto &s = ring.at(submitted % ring.size());
+        if (s.state.load() != Free)
+          throw std::runtime_error("ring full");
+        s.start = Clock::now();
+        if (camera) {
+          if (!std::cin.read(reinterpret_cast<char *>(s.frame.data()),
+                             s.frame.size()))
+            throw std::runtime_error("short RGB24 frame");
+        } else
+          s.frame.fill(submitted % 2 ? 200 : 50);
+        s.sequence = submitted;
+        s.sensors = read_sensors();
+        if (s.sensors.temperature)
+          governor.update(*s.sensors.temperature);
+        s.heat = governor.state;
+        auto decision_start = Clock::now();
+        profiles[0].queued = submitted - completed;
+        auto decision =
+            select({variant.model,
+                    {},
+                    Priority::Critical,
+                    decision_start + std::chrono::milliseconds(100)},
+                   profiles, decision_start, governor);
+        if (!decision.placement)
+          throw std::runtime_error(decision.reason);
+        s.sent = Clock::now();
+        s.scheduler_us = us(decision_start, s.sent);
+        s.state.store(Ready);
+        int seq = submitted++;
+        if (faults > 0) {
+          --faults;
+          incident = Clock::now();
+          if (kill(worker->pid, hang ? SIGSTOP : SIGKILL))
+            throw WorkerError("fault injection failed");
+        }
+        put(worker->fd, seq);
+      }
+      if (get(worker->fd, 300).sequence != -2)
+        throw WorkerError("missing heartbeat");
+      auto result = get(worker->fd, 400);
+      if (incident) {
+        recovery_us = us(*incident, Clock::now());
+        incident.reset();
+      }
+
+      auto &s = ring.at(completed % ring.size());
+      if (result.sequence != completed || s.state.load() != Done)
+        throw std::runtime_error("stale result");
+      auto post = Clock::now();
+      bool detected = result.score >= variant.threshold;
+      auto end = Clock::now();
+      std::cout << std::boolalpha << "{\"sample\":" << completed
+                << ",\"warmup\":false,\"capture_us\":" << us(s.start, s.sent)
+                << ",\"handoff_us\":" << result.handoff
+                << ",\"recovery_us\":" << recovery_us
+                << ",\"recovered\":" << (failures > 0) << ",\"processor\":\""
+                << variant.processor << "\""
+                << ",\"scheduler_us\":" << s.scheduler_us
+                << ",\"pre_us\":" << result.pre
+                << ",\"infer_us\":" << result.infer
+                << ",\"heat\":" << int(s.heat) << ",\"energy_mj\":"
+                << (s.sensors.watts
+                        ? std::to_string(*s.sensors.watts * result.infer / 1000)
+                        : "null")
+                << ",\"post_us\":" << us(post, end)
+                << ",\"total_us\":" << us(s.start, end)
+                << ",\"score\":" << result.score << ",\"detected\":" << detected
+                << "}\n";
+      s.state.store(Free);
+      ++completed;
+      recovery_us = 0;
+    } catch (const WorkerError &e) {
+      if (!incident)
+        incident = Clock::now();
+      worker.reset(); // reap before reclaiming reader-owned slots
+      if (++failures >= 3)
+        throw std::runtime_error("worker circuit open");
+      std::cerr << e.what() << ", quarantining " << variant.processor
+                << ", retrying on CPU\n";
+      variant = manifest("cpu");
+      profiles[0].processor = variant.processor;
+      profiles[0].variant = variant.precision;
+      worker = std::make_unique<Worker>(ring, variant);
+      if (faults > 0) {
+        --faults;
+        incident = Clock::now();
+        if (kill(worker->pid, hang ? SIGSTOP : SIGKILL))
+          throw WorkerError("fault injection failed");
+      }
+      for (int seq = completed; seq < submitted; seq++) {
+        auto &slot = ring.at(seq % ring.size());
+        slot.sent = Clock::now();
+        slot.state.store(Ready);
+        try {
+          put(worker->fd, seq);
+        } catch (const WorkerError &) {
+          break;
+        }
+      }
     }
-    auto result = get(worker.fd, 1000);
-    auto &s = ring.at(completed % ring.size());
-    if (result.sequence != completed || s.state.load() != Done)
-      throw std::runtime_error("stale result");
-    auto post = Clock::now();
-    bool detected = result.score >= variant.threshold;
-    auto end = Clock::now();
-    std::cout << std::boolalpha << "{\"sample\":" << completed
-              << ",\"warmup\":false,\"capture_us\":" << us(s.start, s.sent)
-              << ",\"handoff_us\":" << result.handoff
-              << ",\"scheduler_us\":" << s.scheduler_us
-              << ",\"pre_us\":" << result.pre
-              << ",\"infer_us\":" << result.infer << ",\"heat\":" << int(s.heat)
-              << ",\"energy_mj\":"
-              << (s.sensors.watts
-                      ? std::to_string(*s.sensors.watts * result.infer / 1000)
-                      : "null")
-              << ",\"post_us\":" << us(post, end)
-              << ",\"total_us\":" << us(s.start, end)
-              << ",\"score\":" << result.score << ",\"detected\":" << detected
-              << "}\n";
-    s.state.store(Free);
-    ++completed;
   }
 }
 } // namespace ef

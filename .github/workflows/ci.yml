@@ -26,3 +26,4 @@ jobs:
       - run: npm ci && npm run build
         working-directory: web
       - run: tools/ort.sh && make test-edge
+      - run: firmware/test.sh

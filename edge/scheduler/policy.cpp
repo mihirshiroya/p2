@@ -2,13 +2,15 @@
 #include <iostream>
 namespace ef {
 Decision select(const Request &req, std::span<const Profile> profiles,
-                Clock::time_point now) {
+                Clock::time_point now, const Governor &gov) {
   double budget = us(now, req.deadline);
   if (budget <= 0)
     return {{}, "stale"};
   const Profile *best = nullptr, *fastest = nullptr;
   for (auto &p : profiles) {
     if (!p.healthy || p.model != req.model || p.accuracy < req.min_accuracy)
+      continue;
+    if (!gov.allow(req.priority, p.queued, p.p99_us, p.energy_mj))
       continue;
     // Keep one of four queue slots for critical work. Bound non-preemptible
     // blocking.
@@ -22,6 +24,11 @@ Decision select(const Request &req, std::span<const Profile> profiles,
       fastest = &p;
     if (p.finish() > budget)
       continue;
+    if (gov.state >= Heat::Warm && best) {
+      if (p.energy_mj < best->energy_mj)
+        best = &p;
+      continue;
+    }
     if (!best || p.accuracy > best->accuracy + 0.001 ||
         (std::abs(p.accuracy - best->accuracy) <= 0.001 &&
          p.energy_mj < best->energy_mj))
@@ -37,6 +44,9 @@ void schedule_demo() {
   using namespace std::chrono_literals;
   auto now = Clock::now();
   ReadyQueue queue;
+  auto governor = configured_governor();
+  if (auto t = read_sensors().temperature)
+    governor.update(*t);
   for (int i = 0; i < 20; ++i)
     queue.push({"zone", {}, Priority::Batch, now + 40ms});
   queue.push({"zone", {}, Priority::Critical, now + 10ms});
@@ -45,7 +55,7 @@ void schedule_demo() {
   while (!queue.empty()) {
     auto q = queue.top();
     queue.pop();
-    auto d = select(q, table, now);
+    auto d = select(q, table, now, governor);
     if (d.placement)
       for (auto &p : table)
         if (p.variant == d.placement->variant)

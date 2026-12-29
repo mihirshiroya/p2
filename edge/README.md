@@ -65,3 +65,15 @@ meeting the floor until it becomes stale. The camera and synthetic pipelines
 use the selected worker's real queue depth and one critical stream with a
 100 ms inference deadline after capture. The initial latency estimate is
 5 ms. This is a soft deadline, with no kernel scheduling guarantees.
+
+## Thermal and power policy
+
+Set EF_BOARD=pi for 70/78/82 °C thresholds (default 70/80/90), EF_WATTS for
+the noncritical budget (default 15), EF_TEMP_PATH to a millidegree sensor
+(default thermal zone 0), and EF_POWER_PATH to a microwatt sensor. Missing
+temperature leaves the previous state unchanged, initially normal. Reported
+energy is a point estimate from sampled board power times inference duration.
+Without a meter it is null. Heat levels 0–3 correspond to normal through
+critical. The scheduler limits batch depth at warm, suspends batch at hot,
+and admits only critical work at the highest level. Critical work is exempt
+from power capping. The synthetic profile table is for tests only.

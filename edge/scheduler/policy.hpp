@@ -1,5 +1,6 @@
 #pragma once
 #include "core/api.hpp"
+#include "governor/control.hpp"
 #include <optional>
 #include <queue>
 #include <span>
@@ -22,6 +23,6 @@ struct Decision {
   std::string reason;
 };
 Decision select(const Request &, std::span<const Profile>,
-                Clock::time_point now);
+                Clock::time_point now, const Governor &gov = {});
 void schedule_demo();
 } // namespace ef

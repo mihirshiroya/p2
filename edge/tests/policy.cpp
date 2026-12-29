@@ -40,3 +40,29 @@ TEST(Schedule, Constraints) {
   p[1].healthy = false;
   EXPECT_FALSE(ef::select(q, p, t).placement);
 }
+TEST(Governor, Hysteresis) {
+  Governor g;
+  g.update(70);
+  EXPECT_EQ(g.state, Heat::Warm);
+  EXPECT_FALSE(g.allow(Priority::Batch, 1, 4000, 2));
+  g.update(82);
+  EXPECT_EQ(g.state, Heat::Hot);
+  g.update(76);
+  EXPECT_EQ(g.state, Heat::Hot);
+  EXPECT_FALSE(g.allow(Priority::Batch, 0, 4000, 2));
+  g.update(92);
+  EXPECT_FALSE(g.allow(Priority::RealTime, 0, 4000, 2));
+  EXPECT_TRUE(g.allow(Priority::Critical, 0, 4000, 2));
+  g.update(64);
+  EXPECT_EQ(g.state, Heat::Normal);
+}
+TEST(Governor, PowerBudget) {
+  auto t = Clock::now();
+  Governor g;
+  std::array<Profile, 2> p{{{"zone", "a", "cpu", .90, 4000, 0, 2},
+                            {"zone", "b", "gpu", .95, 8000, 1000, 100}}};
+  Request q{"zone", {}, Priority::Interactive, t + 10ms};
+  EXPECT_EQ(ef::select(q, p, t, g).placement.value().variant, "b");
+  g.limits.watts = 7;
+  EXPECT_EQ(ef::select(q, p, t, g).placement.value().variant, "a");
+}

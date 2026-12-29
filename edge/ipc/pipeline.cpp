@@ -16,6 +16,8 @@ struct Slot {
   std::atomic<State> state{Free};
   int sequence;
   double scheduler_us;
+  Sensors sensors;
+  Heat heat;
   Clock::time_point start, sent;
   std::array<unsigned char, 1920 * 1080 * 3> frame;
   Image tensor;
@@ -128,6 +130,7 @@ void pipeline(int count, std::string processor, bool camera) {
   Worker worker(ring, variant);
   std::array<Profile, 1> profiles{
       {{variant.model, variant.precision, processor, 1, 5000, 0, 0}}};
+  auto governor = configured_governor();
   int submitted = 0, completed = 0;
   while (completed < count) {
     while (submitted < count && submitted - completed < int(ring.size())) {
@@ -142,13 +145,17 @@ void pipeline(int count, std::string processor, bool camera) {
       } else
         s.frame.fill(submitted % 2 ? 200 : 50);
       s.sequence = submitted;
+      s.sensors = read_sensors();
+      if (s.sensors.temperature)
+        governor.update(*s.sensors.temperature);
+      s.heat = governor.state;
       auto decision_start = Clock::now();
       profiles[0].queued = submitted - completed;
       auto decision = select({variant.model,
                               {},
                               Priority::Critical,
                               decision_start + std::chrono::milliseconds(100)},
-                             profiles, decision_start);
+                             profiles, decision_start, governor);
       if (!decision.placement)
         throw std::runtime_error(decision.reason);
       s.sent = Clock::now();
@@ -169,7 +176,11 @@ void pipeline(int count, std::string processor, bool camera) {
               << ",\"handoff_us\":" << result.handoff
               << ",\"scheduler_us\":" << s.scheduler_us
               << ",\"pre_us\":" << result.pre
-              << ",\"infer_us\":" << result.infer
+              << ",\"infer_us\":" << result.infer << ",\"heat\":" << int(s.heat)
+              << ",\"energy_mj\":"
+              << (s.sensors.watts
+                      ? std::to_string(*s.sensors.watts * result.infer / 1000)
+                      : "null")
               << ",\"post_us\":" << us(post, end)
               << ",\"total_us\":" << us(s.start, end)
               << ",\"score\":" << result.score << ",\"detected\":" << detected

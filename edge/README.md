@@ -54,3 +54,14 @@ a bounded local socket. Slot ownership prevents overwrite until completion.
 Handoff time is from publication to worker receipt, including queueing.
 Capture into mapped memory and transfers to accelerator device memory may
 still copy bytes. No DMA-BUF import or camera hardware is assumed.
+
+## Admission
+
+`edge-agent schedule` prints the decisions for a simulated burst. It uses
+illustrative profiles, class then EDF ordering, one reserved critical slot,
+a 10 ms limit on batch blocking and the application's accuracy floor. A
+critical request with no feasible finish can use the fastest healthy variant
+meeting the floor until it becomes stale. The camera and synthetic pipelines
+use the selected worker's real queue depth and one critical stream with a
+100 ms inference deadline after capture. The initial latency estimate is
+5 ms. This is a soft deadline, with no kernel scheduling guarantees.

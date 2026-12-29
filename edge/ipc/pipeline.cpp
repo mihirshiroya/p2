@@ -1,5 +1,6 @@
 #include "ipc/pipeline.hpp"
 #include "core/api.hpp"
+#include "scheduler/policy.hpp"
 #include <atomic>
 #include <iostream>
 #include <poll.h>
@@ -14,6 +15,7 @@ enum State { Free, Ready, Reading, Done };
 struct Slot {
   std::atomic<State> state{Free};
   int sequence;
+  double scheduler_us;
   Clock::time_point start, sent;
   std::array<unsigned char, 1920 * 1080 * 3> frame;
   Image tensor;
@@ -124,6 +126,8 @@ void pipeline(int count, std::string processor, bool camera) {
   auto &ring = *memory.ring;
   auto variant = manifest(processor);
   Worker worker(ring, variant);
+  std::array<Profile, 1> profiles{
+      {{variant.model, variant.precision, processor, 1, 5000, 0, 0}}};
   int submitted = 0, completed = 0;
   while (completed < count) {
     while (submitted < count && submitted - completed < int(ring.size())) {
@@ -138,7 +142,17 @@ void pipeline(int count, std::string processor, bool camera) {
       } else
         s.frame.fill(submitted % 2 ? 200 : 50);
       s.sequence = submitted;
+      auto decision_start = Clock::now();
+      profiles[0].queued = submitted - completed;
+      auto decision = select({variant.model,
+                              {},
+                              Priority::Critical,
+                              decision_start + std::chrono::milliseconds(100)},
+                             profiles, decision_start);
+      if (!decision.placement)
+        throw std::runtime_error(decision.reason);
       s.sent = Clock::now();
+      s.scheduler_us = us(decision_start, s.sent);
       s.state.store(Ready);
       put(worker.fd, submitted);
       ++submitted;
@@ -153,6 +167,7 @@ void pipeline(int count, std::string processor, bool camera) {
     std::cout << std::boolalpha << "{\"sample\":" << completed
               << ",\"warmup\":false,\"capture_us\":" << us(s.start, s.sent)
               << ",\"handoff_us\":" << result.handoff
+              << ",\"scheduler_us\":" << s.scheduler_us
               << ",\"pre_us\":" << result.pre
               << ",\"infer_us\":" << result.infer
               << ",\"post_us\":" << us(post, end)

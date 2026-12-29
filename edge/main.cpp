@@ -1,5 +1,6 @@
 #include "core/api.hpp"
 #include "ipc/pipeline.hpp"
+#include "scheduler/policy.hpp"
 #include <iostream>
 int main(int argc, char **argv) try {
   std::string cmd = argc > 1 ? argv[1] : "";
@@ -12,6 +13,8 @@ int main(int argc, char **argv) try {
     ef::benchmark(n, 200, true, argc > 3 ? argv[3] : "cpu");
   else if ((cmd == "pipeline" || cmd == "camera") && n > 0)
     ef::pipeline(n, argc > 3 ? argv[3] : "cpu", cmd == "camera");
+  else if (cmd == "schedule")
+    ef::schedule_demo();
   else
     throw std::invalid_argument(
         "usage: edge-agent probe | infer [0..255] | bench [iterations]");

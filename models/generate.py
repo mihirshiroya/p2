@@ -18,3 +18,6 @@ def export(name, nodes, source, target):
 
 
 export("zone", [pool, peak], image, score)
+regions = h.make_tensor_value_info("regions", TensorProto.FLOAT, [1, 1, 4, 4])
+export("tiles", [pool], image, regions)
+export("max", [peak], regions, score)

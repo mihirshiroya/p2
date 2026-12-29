@@ -32,3 +32,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: tools/integration.sh
+      - run: python3 -m pip install -r bench/requirements.txt
+      - run: make bench OPTIONS="--samples 100 --repeats 2"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-benchmark
+          path: build/results/

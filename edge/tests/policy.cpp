@@ -66,3 +66,13 @@ TEST(Governor, PowerBudget) {
   g.limits.watts = 7;
   EXPECT_EQ(ef::select(q, p, t, g).placement.value().variant, "a");
 }
+#include "profiling/latency.hpp"
+TEST(Profiling, RollingP99) {
+  RollingLatency latency;
+  latency.update(5000);
+  latency.update(4000);
+  for (int i = 0; i < 125; ++i)
+    latency.update(100);
+  EXPECT_EQ(latency.update(100), 4000);
+  EXPECT_EQ(latency.update(100), 100);
+}

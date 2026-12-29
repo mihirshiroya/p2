@@ -1,5 +1,6 @@
 #include "core/api.hpp"
 #include "ipc/pipeline.hpp"
+#include "profiling/latency.hpp"
 #include "scheduler/policy.hpp"
 #include <iostream>
 int main(int argc, char **argv) try {
@@ -13,6 +14,8 @@ int main(int argc, char **argv) try {
     ef::benchmark(n, 200, true, argc > 3 ? argv[3] : "cpu");
   else if ((cmd == "pipeline" || cmd == "camera") && n > 0)
     ef::pipeline(n, argc > 3 ? argv[3] : "cpu", cmd == "camera");
+  else if (cmd == "partition" && n > 0)
+    ef::partition(n, argc > 3 ? argv[3] : "cpu");
   else if (cmd == "schedule")
     ef::schedule_demo();
   else if (cmd == "fault" || cmd == "hang" || cmd == "crash-loop")
@@ -21,7 +24,7 @@ int main(int argc, char **argv) try {
     throw std::invalid_argument(
         "usage: edge-agent probe | infer [0..255] | bench [iterations] | "
         "pipeline [frames] | camera [frames] | schedule | fault | hang | "
-        "crash-loop");
+        "crash-loop | partition [samples] [cpu|gpu]");
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
   return 1;

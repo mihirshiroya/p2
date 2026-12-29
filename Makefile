@@ -12,3 +12,7 @@ test-edge:
 	cmake -S edge -B build/edge -DORT_ROOT=$(ORT_ROOT) -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/edge -j2
 	ctest --test-dir build/edge --output-on-failure --no-tests=error
+
+.PHONY: bench
+bench:
+	python3 bench/run.py $(OPTIONS)

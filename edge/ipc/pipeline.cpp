@@ -1,5 +1,6 @@
 #include "ipc/pipeline.hpp"
 #include "core/api.hpp"
+#include "profiling/latency.hpp"
 #include "scheduler/policy.hpp"
 #include <atomic>
 #include <iostream>
@@ -15,7 +16,7 @@ enum State { Free, Ready, Reading, Done };
 struct Slot {
   std::atomic<State> state{Free};
   int sequence;
-  double scheduler_us;
+  double scheduler_us, capture_us;
   Sensors sensors;
   Heat heat;
   Clock::time_point start, sent;
@@ -136,6 +137,7 @@ void pipeline(int count, std::string processor, bool camera, int faults,
   auto worker = std::make_unique<Worker>(ring, variant);
   std::array<Profile, 1> profiles{
       {{variant.model, variant.precision, processor, 1, 5000, 0, 0}}};
+  RollingLatency latency;
   auto governor = configured_governor();
   int submitted = 0, completed = 0;
   int failures = 0;
@@ -154,6 +156,7 @@ void pipeline(int count, std::string processor, bool camera, int faults,
             throw std::runtime_error("short RGB24 frame");
         } else
           s.frame.fill(submitted % 2 ? 200 : 50);
+        s.capture_us = us(s.start, Clock::now());
         s.sequence = submitted;
         s.sensors = read_sensors();
         if (s.sensors.temperature)
@@ -192,12 +195,15 @@ void pipeline(int count, std::string processor, bool camera, int faults,
       auto &s = ring.at(completed % ring.size());
       if (result.sequence != completed || s.state.load() != Done)
         throw std::runtime_error("stale result");
+      // Include preprocessing and a 10% margin for dispatch jitter.
+      profiles[0].p99_us = latency.update(result.pre + result.infer) * 1.1;
       auto post = Clock::now();
       bool detected = result.score >= variant.threshold;
       auto end = Clock::now();
       std::cout << std::boolalpha << "{\"sample\":" << completed
-                << ",\"warmup\":false,\"capture_us\":" << us(s.start, s.sent)
+                << ",\"warmup\":false,\"capture_us\":" << s.capture_us
                 << ",\"handoff_us\":" << result.handoff
+                << ",\"predicted_p99_us\":" << profiles[0].p99_us
                 << ",\"recovery_us\":" << recovery_us
                 << ",\"recovered\":" << (failures > 0) << ",\"processor\":\""
                 << variant.processor << "\""
@@ -224,6 +230,8 @@ void pipeline(int count, std::string processor, bool camera, int faults,
       std::cerr << e.what() << ", quarantining " << variant.processor
                 << ", retrying on CPU\n";
       variant = manifest("cpu");
+      latency = RollingLatency{};
+      profiles[0].p99_us = 5000;
       profiles[0].processor = variant.processor;
       profiles[0].variant = variant.precision;
       worker = std::make_unique<Worker>(ring, variant);

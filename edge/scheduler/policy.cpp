@@ -31,7 +31,8 @@ Decision select(const Request &req, std::span<const Profile> profiles,
     }
     if (!best || p.accuracy > best->accuracy + 0.001 ||
         (std::abs(p.accuracy - best->accuracy) <= 0.001 &&
-         p.energy_mj < best->energy_mj))
+         std::pair{p.energy_mj, p.finish()} <
+             std::pair{best->energy_mj, best->finish()}))
       best = &p;
   }
   if (best)

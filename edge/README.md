@@ -89,3 +89,19 @@ opens the circuit and exits nonzero, exercised by `edge-agent crash-loop`.
 The fault commands measure recovery through receipt of the replacement score.
 The watchdog runs while the supervisor is polling for a result. Camera input
 must continue to arrive, and a cold CPU start may exceed the one-second target.
+
+## Profile a fixed graph cut
+
+`edge-agent partition 1000` measures the full model against separate ONNX
+sessions for tile averaging and global maximum. Ten warm-up pairs precede the
+samples. Each pair runs both plans in alternating order, checks score agreement
+to 1e-5 and includes intermediate materialization. The scheduler sees the
+split plan only if its end-to-end p99 is lower. CPU is the default for both
+parts. With a CUDA-enabled ORT distribution, `edge-agent partition 1000 gpu`
+requires the full model and the first part to use CUDA. The second part stays
+on CPU and the timed interval includes device-to-host transfer.
+
+The streaming worker updates its admission estimate from the nearest-rank
+p99 of its last 128 preprocessor and inference times, adding a 10% margin.
+The selected graph cut applies only to this profiling exercise. These numbers
+do not measure a trained detector or imply a production frame-rate guarantee.

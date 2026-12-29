@@ -1,0 +1,23 @@
+CREATE TABLE app_user (
+  username VARCHAR(64) PRIMARY KEY, password_hash VARCHAR(100) NOT NULL,
+  user_role VARCHAR(16) NOT NULL CHECK (user_role IN ('ADMIN','OPERATOR','VIEWER'))
+);
+CREATE TABLE audit_log (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ts BIGINT NOT NULL, actor VARCHAR(80) NOT NULL, action TEXT NOT NULL
+);
+CREATE TABLE device (
+  id VARCHAR(64) PRIMARY KEY, last_seen BIGINT NOT NULL, latest TEXT NOT NULL,
+  fault VARCHAR(16) DEFAULT 'normal' NOT NULL, cert_sha256 VARCHAR(64)
+);
+CREATE TABLE metric (device VARCHAR(64) NOT NULL REFERENCES device, ts BIGINT NOT NULL,
+                     payload TEXT NOT NULL, PRIMARY KEY (device,ts));
+CREATE TABLE alert (
+  id VARCHAR(36) PRIMARY KEY, device VARCHAR(64) NOT NULL REFERENCES device,
+  ts BIGINT NOT NULL, kind VARCHAR(40) NOT NULL, message TEXT NOT NULL, active BOOLEAN NOT NULL
+);
+CREATE INDEX alert_state ON alert(device,kind,active);
+CREATE TABLE benchmark_run (
+  id VARCHAR(36) PRIMARY KEY, device VARCHAR(64) NOT NULL REFERENCES device,
+  ts BIGINT NOT NULL, payload TEXT NOT NULL
+);

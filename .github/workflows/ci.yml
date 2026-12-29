@@ -27,3 +27,4 @@ jobs:
         working-directory: web
       - run: tools/ort.sh && make test-edge
       - run: firmware/test.sh
+      - run: tools/test-tls.sh

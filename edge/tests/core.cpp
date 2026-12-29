@@ -16,3 +16,22 @@ TEST(Cpu, DetectsBrightRegion) {
 TEST(Cpu, RejectsMissingVariant) {
   EXPECT_THROW(manifest("unknown"), std::runtime_error);
 }
+TEST(Backends, Conformance) {
+  for (auto name : {"cpu", "gpu", "npu"}) {
+    std::unique_ptr<IBackend> backend;
+    try {
+      backend = open_backend(name);
+    } catch (const std::invalid_argument &) {
+      continue;
+    }
+    if (!backend->probe().available)
+      continue;
+    backend->load(manifest(name));
+    for (int n = 0; n < 200; n++) {
+      auto image = std::make_shared<Image>();
+      image->fill(n / 200.f);
+      EXPECT_NEAR(backend->submit({"zone", image}).get(), n / 200.f, 0.02)
+          << name;
+    }
+  }
+}

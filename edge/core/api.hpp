@@ -39,6 +39,7 @@ struct IBackend {
 };
 Variant manifest(std::string processor = "cpu", std::string model = "zone");
 std::unique_ptr<IBackend> cpu();
+std::unique_ptr<IBackend> open_backend(const std::string &);
 void probe();
 void benchmark(int samples, int pixel, bool warmup,
                std::string processor = "cpu");

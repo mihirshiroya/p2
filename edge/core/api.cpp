@@ -27,11 +27,19 @@ void probe() {
             << c.precision << "\",\"thermal\":"
             << (std::filesystem::exists("/sys/class/thermal/thermal_zone0/temp")
                     ? "true"
-                    : "false")
-            << "}\n";
+                    : "false");
+  for (auto p : {"gpu", "npu"}) {
+    bool available = false;
+    try {
+      available = open_backend(p)->probe().available;
+    } catch (const std::invalid_argument &) {
+    }
+    std::cout << ",\"" << p << "\":" << std::boolalpha << available;
+  }
+  std::cout << "}\n";
 }
 void benchmark(int samples, int pixel, bool warmup, std::string processor) {
-  auto backend = cpu();
+  auto backend = open_backend(processor);
   auto v = manifest(processor);
   backend->load(v);
   for (int i = warmup ? -10 : 0; i < samples; ++i) {
@@ -48,7 +56,8 @@ void benchmark(int samples, int pixel, bool warmup, std::string processor) {
               << ",\"infer_us\":" << us(pre, infer)
               << ",\"post_us\":" << us(infer, end)
               << ",\"total_us\":" << us(t, end) << ",\"score\":" << score
-              << ",\"detected\":" << detected << "}\n";
+              << ",\"detected\":" << detected;
+    std::cout << "}\n";
   }
 }
 } // namespace ef

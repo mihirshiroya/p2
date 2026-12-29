@@ -6,9 +6,9 @@ int main(int argc, char **argv) try {
   if (cmd == "probe")
     ef::probe();
   else if (cmd == "infer" && n >= 0 && n <= 255)
-    ef::benchmark(1, n, false);
+    ef::benchmark(1, n, false, argc > 3 ? argv[3] : "cpu");
   else if (cmd == "bench" && n > 0)
-    ef::benchmark(n, 200, true);
+    ef::benchmark(n, 200, true, argc > 3 ? argv[3] : "cpu");
   else
     throw std::invalid_argument(
         "usage: edge-agent probe | infer [0..255] | bench [iterations]");

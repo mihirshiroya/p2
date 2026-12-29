@@ -21,3 +21,19 @@ is compared against the manifest threshold. Set EF_MODELS to relocate the model
 directory. Manifest fields are logical name, processor, precision, relative
 path and threshold. Benchmark emits one JSON object per sample including ten
 negative-index warm-up samples. Timing includes async dispatch and excludes model load.
+
+## Optional vendor builds
+
+For Jetson add `-DEF_TRT=ON` with TensorRT 10 and CUDA installed. Build on
+the target with `trtexec --onnx=models/zone.onnx --fp16 --saveEngine=models/zone.engine`.
+For INT8 use a calibrated Q/DQ model and update the manifest precision. The
+engine must retain static linear FP32 input and output tensors named image
+and score. On Pi add `-DEF_HAILO=ON` with HailoRT 4.x and supply
+`models/zone.hef` compiled offline using Hailo DFC with the matching 32×32×1
+input and scalar output. Verify operator support before deployment. Only use
+trusted artifacts. Neither SDK nor the board-specific artifacts are bundled.
+
+Append cpu, gpu or npu to infer or bench after the numeric argument.
+Missing backends fail explicitly. The conformance test compares each available
+backend against 200 synthetic constant images (absolute error ≤0.02). Hardware
+and SDK builds require separate validation on the actual boards.

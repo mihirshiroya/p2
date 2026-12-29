@@ -1,1 +1,3 @@
 zone cpu fp32 zone.onnx 0.65
+zone gpu fp16 zone.engine 0.65
+zone npu int8 zone.hef 0.65

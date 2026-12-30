@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <thread>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -93,12 +94,19 @@ void run(int fd, Ring &ring, const Variant &v) {
 struct Worker {
   pid_t pid;
   int fd;
-  Worker(Ring &ring, const Variant &v) {
+  Worker(Ring &ring, const Variant &v, std::initializer_list<int> siblings = {}) {
     int ends[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends))
       throw std::runtime_error("socketpair failed");
+    const auto supervisor = getpid();
     pid = fork();
     if (pid == 0) {
+      // A standby must not keep another worker's channel open or survive
+      // termination of the supervisor, even if it is stopped during a drill.
+      if (prctl(PR_SET_PDEATHSIG, SIGKILL) < 0 || getppid() != supervisor)
+        _exit(2);
+      for (int other : siblings)
+        close(other);
       close(ends[0]);
       try {
         run(ends[1], ring, v);
@@ -136,6 +144,12 @@ void pipeline(int count, std::string processor, bool camera, int faults,
   auto &ring = *memory.ring;
   auto variant = manifest(processor);
   auto worker = std::make_unique<Worker>(ring, variant);
+  // The breaker permits two retries. Warm exactly that many isolated CPU
+  // workers before accepting frames so neither failover waits for model load.
+  auto fallback = manifest("cpu");
+  std::array<std::unique_ptr<Worker>, 2> standby;
+  standby[0].reset(new Worker(ring, fallback, {worker->fd}));
+  standby[1].reset(new Worker(ring, fallback, {worker->fd, standby[0]->fd}));
   std::array<Profile, 1> profiles{
       {{variant.model, variant.precision, processor, 1, 5000, 0, 0}}};
   RollingLatency latency;
@@ -155,9 +169,9 @@ void pipeline(int count, std::string processor, bool camera, int faults,
     if (drill_seconds < 10)
       throw std::invalid_argument("soak must last at least ten seconds");
   }
-  int depth = (interval || camera) ? 1 : int(ring.size());
+  int depth = (interval || camera || count == 1) ? 1 : int(ring.size());
   int submitted = 0, completed = 0;
-  int failures = 0;
+  size_t failures = 0;
   std::optional<Clock::time_point> incident;
   double recovery_us = 0;
   while (completed < count) {
@@ -210,9 +224,11 @@ void pipeline(int count, std::string processor, bool camera, int faults,
         }
         put(worker->fd, seq);
       }
-      if (get(worker->fd, 300).sequence != -2)
+      // Keep time for the CPU retry inside the paced stream's 100 ms budget.
+      // Saturated batch runs may queue multiple jobs and use a wider watchdog.
+      if (get(worker->fd, depth == 1 ? 20 : 300).sequence != -2)
         throw WorkerError("missing heartbeat");
-      auto result = get(worker->fd, 400);
+      auto result = get(worker->fd, depth == 1 ? 45 : 400);
       if (incident) {
         recovery_us = us(*incident, Clock::now());
         incident.reset();
@@ -252,16 +268,16 @@ void pipeline(int count, std::string processor, bool camera, int faults,
       if (!incident)
         incident = ring.at(completed % ring.size()).sent;
       worker.reset(); // reap before reclaiming reader-owned slots
-      if (++failures >= 3)
+      if (failures == standby.size())
         throw std::runtime_error("worker circuit open");
       std::cerr << e.what() << ", quarantining " << variant.processor
                 << ", retrying on CPU\n";
-      variant = manifest("cpu");
+      variant = fallback;
       latency = RollingLatency{};
       profiles[0].p99_us = 5000;
       profiles[0].processor = variant.processor;
       profiles[0].variant = variant.precision;
-      worker = std::make_unique<Worker>(ring, variant);
+      worker = std::move(standby[failures++]);
       if (faults > 0) {
         --faults;
         incident = Clock::now();

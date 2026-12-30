@@ -82,13 +82,16 @@ from power capping. The synthetic profile table is for tests only.
 
 `edge-agent fault` kills a warmed CPU child. `edge-agent hang` stops it
 without closing its socket. The supervisor requires a liveness acknowledgement
-per request (300 ms), then a result (400 ms). It reaps a failed child, starts
-and warms a replacement CPU worker, then resubmits in-flight slots. A failed
+within 20 ms and then a result within 45 ms for paced, camera or single
+requests. Saturated multi-frame runs use 300/400 ms. Two spare CPU workers
+load and warm the model before capture, trading memory and startup time for
+lower recovery latency. The supervisor reaps a failed child before replaying
+slots on a spare. A failed
 accelerator remains quarantined for the pipeline lifetime. The third failure
 opens the circuit and exits nonzero, exercised by `edge-agent crash-loop`.
 The fault commands measure recovery through receipt of the replacement score.
 The watchdog runs while the supervisor is polling for a result. Camera input
-must continue to arrive, and a cold CPU start may exceed the one-second target.
+must continue to arrive. The OS can still delay scheduling past the deadline.
 
 ## Profile a fixed graph cut
 

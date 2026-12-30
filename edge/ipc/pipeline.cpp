@@ -170,6 +170,8 @@ void pipeline(int count, std::string processor, bool camera, int faults,
       throw std::invalid_argument("soak must last at least ten seconds");
   }
   int depth = (interval || camera || count == 1) ? 1 : int(ring.size());
+  Sensors sensors;
+  auto next_sensor_read = Clock::time_point::min();
   int submitted = 0, completed = 0;
   size_t failures = 0;
   std::optional<Clock::time_point> incident;
@@ -177,6 +179,10 @@ void pipeline(int count, std::string processor, bool camera, int faults,
   while (completed < count) {
     try {
       while (submitted < count && submitted - completed < depth) {
+        // Retire a finished frame before spending another capture interval
+        // filling the ring. Keep capture concurrent while inference is active.
+        if (submitted > completed && ring[completed % ring.size()].state.load() == Done)
+          break;
         if (interval) {
           std::this_thread::sleep_until(next);
           next = Clock::now() + std::chrono::microseconds(interval);
@@ -193,7 +199,13 @@ void pipeline(int count, std::string processor, bool camera, int faults,
           s.frame.fill(submitted % 2 ? 200 : 50);
         s.capture_us = us(s.start, Clock::now());
         s.sequence = submitted;
-        s.sensors = read_sensors();
+        // Sample board monitors at most once per 10 ms instead of issuing
+        // filesystem lookups for every synthetic frame under saturation.
+        if (s.start >= next_sensor_read) {
+          sensors = read_sensors();
+          next_sensor_read = s.start + std::chrono::milliseconds(10);
+        }
+        s.sensors = sensors;
         if (s.sensors.temperature)
           governor.update(*s.sensors.temperature);
         s.heat = governor.state;

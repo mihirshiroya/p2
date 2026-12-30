@@ -174,6 +174,8 @@ void pipeline(int count, std::string processor, bool camera, int faults,
   auto next_sensor_read = Clock::time_point::min();
   int submitted = 0, completed = 0;
   size_t failures = 0;
+  auto last_failure = Clock::now();
+  const char *cause = "timeout_or_exit";
   std::optional<Clock::time_point> incident;
   double recovery_us = 0;
   while (completed < count) {
@@ -230,6 +232,7 @@ void pipeline(int count, std::string processor, bool camera, int faults,
         }
         if (faults > 0) {
           --faults;
+          cause = hang ? "SIGSTOP" : "SIGKILL";
           incident = Clock::now();
           if (kill(worker->pid, hang ? SIGSTOP : SIGKILL))
             throw WorkerError("fault injection failed");
@@ -259,6 +262,7 @@ void pipeline(int count, std::string processor, bool camera, int faults,
                 << ",\"handoff_us\":" << result.handoff
                 << ",\"predicted_p99_us\":" << profiles[0].p99_us
                 << ",\"recovery_us\":" << recovery_us
+                << ",\"recovery_cause\":\"" << (recovery_us ? cause : "") << "\""
                 << ",\"recovered\":" << (failures > 0) << ",\"processor\":\""
                 << variant.processor << "\""
                 << ",\"scheduler_us\":" << s.scheduler_us
@@ -276,9 +280,19 @@ void pipeline(int count, std::string processor, bool camera, int faults,
       s.state.store(Free);
       ++completed;
       recovery_us = 0;
+      cause = "timeout_or_exit";
+      // Replenish after sustained healthy service. Repeated failures during
+      // the cooldown still open the breaker, including failed warmups.
+      if (failures && Clock::now() - last_failure >= std::chrono::seconds(60)) {
+        if (failures == 2)
+          standby[1].reset(new Worker(ring, fallback, {worker->fd}));
+        standby[0].reset(new Worker(ring, fallback, {worker->fd, standby[1]->fd}));
+        failures = 0;
+      }
     } catch (const WorkerError &e) {
       if (!incident)
         incident = ring.at(completed % ring.size()).sent;
+      last_failure = Clock::now();
       worker.reset(); // reap before reclaiming reader-owned slots
       if (failures == standby.size())
         throw std::runtime_error("worker circuit open");

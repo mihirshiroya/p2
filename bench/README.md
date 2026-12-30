@@ -23,3 +23,10 @@ Strict mode applies the latency, handoff, throughput and recovery limits to
 the host fixture, which excludes the physical camera and relay. Each plan pair
 compares outputs before considering a lower p99 for the cut. Treat changing
 winners as inconclusive. Do not deploy automatically from these measurements.
+
+During a soak, the supervisor labels each recovery from its actual injection
+state. Unscheduled failures appear as timeout_or_exit and never substitute
+for a scheduled kill or hang. Every recovery must meet the one-second limit.
+The original trial on 6c41b8e stopped after two unplanned timeouts exhausted
+both spares before the first injection. Its ordinal fault labels are invalid.
+Use the revised runner with the matching binary for new qualification runs.

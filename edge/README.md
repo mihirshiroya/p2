@@ -87,7 +87,7 @@ requests. Saturated multi-frame runs use 300/400 ms. Two spare CPU workers
 load and warm the model before capture, trading memory and startup time for
 lower recovery latency. The supervisor reaps a failed child before replaying
 slots on a spare. A failed
-accelerator remains quarantined for the pipeline lifetime. The third failure
+accelerator remains quarantined for the pipeline lifetime. The third failure before 60 seconds of healthy service replenishes the spares
 opens the circuit and exits nonzero, exercised by `edge-agent crash-loop`.
 The fault commands measure recovery through receipt of the replacement score.
 The watchdog runs while the supervisor is polling for a result. Camera input

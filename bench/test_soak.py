@@ -34,11 +34,15 @@ class SoakTests(unittest.TestCase):
                     next(soak.samples(reader, soak.Run(10, 'digest')))
 
     def test_thresholds(self):
-        run = soak.Run(40, 'digest', start=(0, 0, 0), frames=1000, recoveries=[1, 1000000])
+        run = soak.Run(40, 'digest', start=(0, 0, 0), frames=1000, recoveries=[1, 1000000],
+                       causes=['SIGKILL', 'SIGSTOP'])
         for second in range(1, 41):
             run.observe_time((second,) * 3)
         self.assertFalse(run.summary()['host_gate'])
         self.assertTrue(run.summary(complete=True)['host_gate'])
+        run.causes[0] = 'timeout_or_exit'
+        self.assertFalse(run.summary(complete=True)['host_gate'])
+        run.causes[0] = 'SIGKILL'
         run.misses = 1  # exactly 0.1% is a failure
         self.assertFalse(run.summary(complete=True)['host_gate'])
         run.misses = 0

@@ -35,6 +35,8 @@ class Run:
     max_gap: float = 0
     recoveries: list = field(default_factory=list)
 
+    causes: list = field(default_factory=list)
+
     def __post_init__(self):
         self.last = self.start
 
@@ -55,24 +57,24 @@ class Run:
         self.hottest = max(self.hottest, row['heat'])
         if row['recovery_us']:
             self.recoveries.append(row['recovery_us'])
-            row['recovered_from'] = self.faults()[-1]
-
-    def faults(self):
-        return ['SIGKILL', 'SIGSTOP'][:len(self.recoveries)] + ['unexpected'] * (len(self.recoveries) - 2)
+            self.causes.append(row['recovery_cause'])
+            row['recovered_from'] = self.causes[-1]
 
     def summary(self, complete=False, error=None):
         mono, wall, boot = (end - begin for end, begin in zip(self.last, self.start))
         fraction = self.misses / self.frames if self.frames else None
         continuous = self.max_gap <= MAX_GAP_SECONDS
         passed = (complete and continuous and mono >= self.requested and self.frames >= self.requested * 25
-                  and len(self.recoveries) == 2 and max(self.recoveries) <= 1e6 and fraction < .001)
+                  and len(self.causes) == len(self.recoveries)
+                  and [c for c in self.causes if c != 'timeout_or_exit'] == ['SIGKILL', 'SIGSTOP']
+                  and max(self.recoveries) <= 1e6 and fraction < .001)
         return dict(complete=complete, error=error, binary_sha256=self.binary_sha256,
                     started_utc=datetime.fromtimestamp(self.start[1], timezone.utc).isoformat(),
                     requested_seconds=self.requested, seconds=round(mono, 3),
                     monotonic_seconds=mono, wall_seconds=wall, boottime_seconds=boot,
                     max_gap_seconds=self.max_gap, gap_limit_seconds=MAX_GAP_SECONDS,
                     frames=self.frames, misses=self.misses, miss_fraction=fraction,
-                    recovery_us=self.recoveries, faults=self.faults(), highest_heat=self.hottest,
+                    recovery_us=self.recoveries, faults=self.causes, highest_heat=self.hottest,
                     host_gate=passed, duration_24h=complete and continuous and min(mono, wall, boot) >= 86400)
 
 

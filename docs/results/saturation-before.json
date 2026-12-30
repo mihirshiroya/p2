@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "utc": "2026-12-29T17:59:30+00:00",
+  "revision": "e452ae5-dirty",
+  "binary_sha256": "e368c7f6ea555b25a41d9bf982eb8bda49e67849df81bb8a00619a5aaf7946d2",
+  "host": {
+    "cores": 5,
+    "memory_bytes": 35743723520,
+    "cpu": "onnxruntime 1.22.0",
+    "precision": "fp32",
+    "thermal": false,
+    "gpu": false,
+    "npu": false
+  },
+  "arch": "x86_64",
+  "kernel": "6.18.64",
+  "model": "fe3d2d71cb5adbc9bf70f516bf0ace5c7e201ffd4934d8e3685d096b63929efd",
+  "power_mode": "unspecified",
+  "ambient_c": null,
+  "samples": 300,
+  "repeats": 3,
+  "pipeline": {
+    "capture_us": {
+      "p50": 329.878,
+      "p95": 1550.17,
+      "p99": 3965.36
+    },
+    "handoff_us": {
+      "p50": 33.897,
+      "p95": 516.57,
+      "p99": 1991.29
+    },
+    "scheduler_us": {
+      "p50": 0.311,
+      "p95": 0.711,
+      "p99": 1.973
+    },
+    "pre_us": {
+      "p50": 11.938,
+      "p95": 34.662,
+      "p99": 250.898
+    },
+    "infer_us": {
+      "p50": 94.012,
+      "p95": 586.185,
+      "p99": 1398.12
+    },
+    "post_us": {
+      "p50": 0.03,
+      "p95": 0.04,
+      "p99": 0.1
+    },
+    "total_us": {
+      "p50": 1271.95,
+      "p95": 4498.27,
+      "p99": 11571.8
+    }
+  },
+  "warmup_us": {
+    "p50": 1723.54,
+    "p95": 65456,
+    "p99": 92225.5
+  },
+  "recovery_ms": 23.4456,
+  "fps": 1096.8463180992917,
+  "rss_kib": 26452,
+  "energy_mj": null,
+  "plans": [
+    {
+      "samples": 300,
+      "warmup": 10,
+      "first": "cpu",
+      "single_p99_us": 7.051,
+      "split_p99_us": 6.369,
+      "selected": "split"
+    },
+    {
+      "samples": 300,
+      "warmup": 10,
+      "first": "cpu",
+      "single_p99_us": 82.164,
+      "split_p99_us": 64.998,
+      "selected": "split"
+    },
+    {
+      "samples": 300,
+      "warmup": 10,
+      "first": "cpu",
+      "single_p99_us": 10.646,
+      "split_p99_us": 20.601,
+      "selected": "single"
+    }
+  ],
+  "single": 10.646,
+  "split": 20.601,
+  "plan": "single",
+  "peaks": [
+    3908.25,
+    2920.36,
+    19444.2
+  ],
+  "spread": 4.227938335572187,
+  "failures": [
+    "repeat variance",
+    "handoff_us"
+  ],
+  "checks": [
+    "timing targets",
+    "repeat spread"
+  ]
+}

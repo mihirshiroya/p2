@@ -5,6 +5,7 @@
 #include <atomic>
 #include <iostream>
 #include <poll.h>
+#include <thread>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -59,7 +60,7 @@ Result get(int fd, int timeout) {
 void run(int fd, Ring &ring, const Variant &v) {
   auto backend = open_backend(v.processor);
   backend->load(v);
-  if (backend->submit({v.model, std::make_shared<Image>()}).get() != 0)
+  if (backend->execute({v.model, std::make_shared<Image>()}) != 0)
     throw std::runtime_error("worker warm-up failed");
   put(fd, Result{-1, 0, 0, 0, 0});
   int seq;
@@ -81,7 +82,7 @@ void run(int fd, Ring &ring, const Variant &v) {
       }
     auto ready = Clock::now();
     auto view = std::shared_ptr<const Image>(&s.tensor, [](auto *) {});
-    float score = backend->submit({v.model, view}).get();
+    float score = backend->execute({v.model, view});
     auto end = Clock::now();
     Result result{seq, score, us(s.sent, received), us(received, ready),
                   us(ready, end)};
@@ -139,13 +140,33 @@ void pipeline(int count, std::string processor, bool camera, int faults,
       {{variant.model, variant.precision, processor, 1, 5000, 0, 0}}};
   RollingLatency latency;
   auto governor = configured_governor();
+  // A paced source should return each decision immediately instead of blocking
+  // on the next two captures. Leave the full ring in use for saturation tests.
+  int interval = 0;
+  if (const char *value = std::getenv("EF_FRAME_INTERVAL_US"))
+    interval = std::stoi(value);
+  if (interval < 0 || interval > 1000000)
+    throw std::invalid_argument("invalid frame interval");
+  auto next = Clock::now();
+  auto drill_start = next;
+  int drill_seconds = 0, injected = 0;
+  if (!camera && interval && std::getenv("EF_SOAK_SECONDS")) {
+    drill_seconds = std::stoi(std::getenv("EF_SOAK_SECONDS"));
+    if (drill_seconds < 10)
+      throw std::invalid_argument("soak must last at least ten seconds");
+  }
+  int depth = (interval || camera) ? 1 : int(ring.size());
   int submitted = 0, completed = 0;
   int failures = 0;
   std::optional<Clock::time_point> incident;
   double recovery_us = 0;
   while (completed < count) {
     try {
-      while (submitted < count && submitted - completed < int(ring.size())) {
+      while (submitted < count && submitted - completed < depth) {
+        if (interval) {
+          std::this_thread::sleep_until(next);
+          next = Clock::now() + std::chrono::microseconds(interval);
+        }
         auto &s = ring.at(submitted % ring.size());
         if (s.state.load() != Free)
           throw std::runtime_error("ring full");
@@ -176,6 +197,11 @@ void pipeline(int count, std::string processor, bool camera, int faults,
         s.scheduler_us = us(decision_start, s.sent);
         s.state.store(Ready);
         int seq = submitted++;
+        if (drill_seconds && injected < 2 &&
+            us(drill_start, s.sent) >= drill_seconds * 1e6 * (injected + 1) / 3) {
+          hang = injected++ == 1;
+          faults = 1;
+        }
         if (faults > 0) {
           --faults;
           incident = Clock::now();
@@ -218,12 +244,13 @@ void pipeline(int count, std::string processor, bool camera, int faults,
                 << ",\"total_us\":" << us(s.start, end)
                 << ",\"score\":" << result.score << ",\"detected\":" << detected
                 << "}\n";
+      if (interval || camera) std::cout.flush();
       s.state.store(Free);
       ++completed;
       recovery_us = 0;
     } catch (const WorkerError &e) {
       if (!incident)
-        incident = Clock::now();
+        incident = ring.at(completed % ring.size()).sent;
       worker.reset(); // reap before reclaiming reader-owned slots
       if (++failures >= 3)
         throw std::runtime_error("worker circuit open");

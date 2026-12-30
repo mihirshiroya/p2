@@ -1,5 +1,9 @@
 #include "core/api.hpp"
 #include <onnxruntime_cxx_api.h>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 namespace ef {
 namespace {
 struct Model {
@@ -40,6 +44,31 @@ struct Model {
 };
 struct Cpu final : IBackend {
   std::shared_ptr<Model> model;
+  std::mutex mutex;
+  std::condition_variable ready;
+  std::deque<std::packaged_task<float()>> pending;
+  bool stopping = false;
+  // Reuse one execution thread per CPU backend. Drain accepted jobs at shutdown.
+  std::thread executor{[this] {
+    for (;;) {
+      std::unique_lock lock(mutex);
+      ready.wait(lock, [this] { return stopping || !pending.empty(); });
+      if (pending.empty())
+        return;
+      auto job = std::move(pending.front());
+      pending.pop_front();
+      lock.unlock();
+      job();
+    }
+  }};
+  ~Cpu() override {
+    {
+      std::lock_guard lock(mutex);
+      stopping = true;
+    }
+    ready.notify_one();
+    executor.join();
+  }
   Capabilities probe() const override {
     return {"cpu", Ort::GetVersionString(), "fp32", true};
   }
@@ -49,11 +78,30 @@ struct Cpu final : IBackend {
     model = std::make_shared<Model>(v);
   }
   bool healthy() const override { return !!model; }
+  float execute(const Request &req) override {
+    if (!req.input || !healthy() || req.model != model->name)
+      throw std::invalid_argument("invalid model or input");
+    if (Clock::now() >= req.deadline)
+      throw std::runtime_error("stale request");
+    return model->run(*req.input);
+  }
   std::future<float> submit(const Request &req) override {
     if (!req.input || !healthy() || req.model != model->name)
       throw std::invalid_argument("invalid model or input");
-    return std::async(std::launch::async,
-                      [m = model, i = req.input] { return m->run(*i); });
+    std::packaged_task<float()> job([m = model, i = req.input, deadline = req.deadline] {
+      if (Clock::now() >= deadline)
+        throw std::runtime_error("stale request");
+      return m->run(*i);
+    });
+    auto future = job.get_future();
+    {
+      std::lock_guard lock(mutex);
+      if (pending.size() >= 4)
+        throw std::runtime_error("CPU queue full");
+      pending.push_back(std::move(job));
+    }
+    ready.notify_one();
+    return future;
   }
 };
 } // namespace

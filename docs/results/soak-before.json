@@ -1,0 +1,18 @@
+{
+  "complete": true,
+  "seconds": 90.033,
+  "frames": 2601,
+  "misses": 4,
+  "miss_fraction": 0.0015378700499807767,
+  "recovery_us": [
+    45117.1,
+    473591
+  ],
+  "faults": [
+    "SIGKILL",
+    "SIGSTOP"
+  ],
+  "highest_heat": 0,
+  "host_gate": false,
+  "duration_24h": false
+}

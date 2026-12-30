@@ -34,6 +34,9 @@ struct IBackend {
   virtual Capabilities probe() const = 0;
   virtual void load(const Variant &) = 0;
   virtual std::future<float> submit(const Request &) = 0;
+  // A worker process is already asynchronous to its supervisor. Backends
+  // with a native blocking call can avoid dispatching to another thread.
+  virtual float execute(const Request &request) { return submit(request).get(); }
   virtual bool healthy() const = 0;
   virtual ~IBackend() = default;
 };

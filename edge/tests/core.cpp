@@ -35,3 +35,17 @@ TEST(Backends, Conformance) {
     }
   }
 }
+TEST(Cpu, DrainsAcceptedWorkAndDropsStaleRequests) {
+  auto backend = cpu();
+  backend->load(manifest());
+  auto image = std::make_shared<Image>();
+  image->fill(.5f);
+  auto stale = backend->submit({"zone", image, Priority::Batch, Clock::now()});
+  std::array<std::future<float>, 3> results;
+  for (auto &r : results)
+    r = backend->submit({"zone", image});
+  backend.reset();
+  EXPECT_THROW(stale.get(), std::runtime_error);
+  for (auto &r : results)
+    EXPECT_EQ(r.get(), .5f);
+}

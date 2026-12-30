@@ -1,0 +1,43 @@
+name: Hardware lab
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '40 2 * * *'
+permissions:
+  contents: read
+jobs:
+  boards:
+    if: github.ref == 'refs/heads/main' && vars.EF_ENABLE_LAB == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: jetson
+            processor: gpu
+            flags: -DEF_TRT=ON
+          - board: pi
+            processor: npu
+            flags: -DEF_HAILO=ON
+    runs-on: [self-hosted, linux, ARM64, "${{ matrix.board }}"]
+    timeout-minutes: 45
+    env:
+      EF_BOARD: ${{ matrix.board }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          test -n "$ORT_ROOT"
+          test -d "$EF_MODELS"
+          mkdir -p build/results
+          python3 tools/probe.py > build/results/board.json
+          cmake -S edge -B build/edge -DCMAKE_BUILD_TYPE=Release -DORT_ROOT="$ORT_ROOT" ${{ matrix.flags }}
+          cmake --build build/edge -j2
+          ctest --test-dir build/edge --output-on-failure --no-tests=error
+          build/edge/edge-agent bench 1000 ${{ matrix.processor }} > build/results/accelerator.jsonl
+          python3 bench/run.py --strict --max-spread 0.15
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.board }}-measurements
+          path: build/results/

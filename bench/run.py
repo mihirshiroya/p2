@@ -43,7 +43,8 @@ def render(report, out):
         f"Worker restart: {report['recovery_ms']:.2f} ms   /   p99 spread relative to median: {report['spread']:.1%}",
         f"Partition p99 (us): single {report['single']:.3f}, split {report['split']:.3f}   /   Preferred: {report['plan']}",
         'Synthetic 1080p RGB frames and a 32 x 32 brightness fixture. No physical relay or camera.',
-        'Regression checks: ' + (', '.join(report['failures']) or 'passed'),
+        'Checks requested: ' + (', '.join(report['checks']) or 'functional only'),
+        'Failed checks: ' + (', '.join(report['failures']) or 'none'),
     ]
     labels = ['Stage (us)', 'p50', 'p95', 'p99']
     table = ''.join('<tr>' + ''.join(f'<td>{item}</td>' for item in row) + '</tr>' for row in [labels, *rows])
@@ -100,7 +101,8 @@ def measure(a):
     split = statistics.median(p['split_p99_us'] for p in plans)
     spread = (max(peaks) - min(peaks)) / statistics.median(peaks)
     report = dict(schema=1, utc=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
-                  revision=subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], text=True).strip(),
+                  revision=subprocess.check_output(['git', 'describe', '--always', '--dirty'], text=True).strip(),
+                  binary_sha256=hashlib.sha256(Path(AGENT).read_bytes()).hexdigest(),
                   host=run('probe')[0], arch=platform.machine(), kernel=platform.release(),
                   model=hashlib.sha256(Path(os.getenv('EF_MODELS', 'models'), 'zone.onnx').read_bytes()).hexdigest(),
                   power_mode=a.power_mode, ambient_c=a.ambient_c, samples=a.samples, repeats=a.repeats,
@@ -111,6 +113,8 @@ def measure(a):
                   plans=plans, single=single, split=split, plan='split' if split < single else 'single',
                   peaks=peaks, spread=spread, failures=[])
     failures = report['failures']
+    report['checks'] = [name for name, active in [('timing targets', a.strict),
+                         ('repeat spread', a.max_spread is not None), ('baseline', a.baseline)] if active]
     if a.max_spread is not None and spread > a.max_spread:
         failures.append('repeat variance')
     if a.baseline:

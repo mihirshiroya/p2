@@ -9,10 +9,16 @@ test-sim: contracts
 ORT_ROOT ?= $(CURDIR)/build/ort
 .PHONY: test-edge
 test-edge:
-	cmake -S edge -B build/edge -DORT_ROOT=$(ORT_ROOT) -DCMAKE_BUILD_TYPE=Release
+	cmake -S edge -B build/edge -UORT_LIBRARY -UORT_INCLUDE -DORT_ROOT=$(ORT_ROOT) -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/edge -j2
 	ctest --test-dir build/edge --output-on-failure --no-tests=error
 
 .PHONY: bench
 bench:
 	python3 bench/run.py $(OPTIONS)
+
+.PHONY: setup demo
+setup:
+	tools/setup.sh
+demo:
+	tools/demo.sh

@@ -1,0 +1,22 @@
+[Unit]
+Description=EdgeFabric CPU measurement uplink
+After=network-online.target
+
+[Service]
+User=edgefabric
+WorkingDirectory=/opt/edgefabric
+EnvironmentFile=/etc/edgefabric/uplink.env
+ExecStart=/opt/edgefabric/.venv/bin/python3 tools/uplink.py ${EF_ID} ${EF_ENDPOINT} /var/lib/edgefabric
+Environment=PYTHONPATH=/opt/edgefabric/build/proto
+StateDirectory=edgefabric
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

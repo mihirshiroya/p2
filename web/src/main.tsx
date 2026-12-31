@@ -1,3 +1,4 @@
+import "./style.css"
 import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { QueryClientProvider } from "@tanstack/react-query"
@@ -5,9 +6,11 @@ import {
   Bell,
   Boxes,
   ChartNoAxesColumn,
-  ChevronRight,
-  Eye,
-  EyeOff,
+  AudioLines,
+  House,
+  ChartPie,
+  Settings,
+  PanelLeft,
   FlaskConical,
   LayoutGrid,
   LogOut,
@@ -18,71 +21,16 @@ import {
   SquareActivity,
   X,
 } from "lucide-react"
-import { changeSession, client, post, useLive, useRows, useSession, type Session } from "./api"
-import { Brand, Assembly } from "./Brand"
+import { changeSession, client, useLive, useRows, useSession, type Session } from "./api"
+import { Mark } from "./Brand"
+import { SignIn } from "./SignIn"
+import { Jump } from "./Jump"
 import { Alerts, Detail, Fleet } from "./Fleet"
 import { Deployments, Models } from "./Models"
 import { Admin, Benchmarks, Playground, Simulator } from "./Operations"
-import { Empty, Message, Submit } from "./ui"
+import { Empty, Message } from "./ui"
 import "@fontsource-variable/inter/index.css"
-import "./style.css"
-
-function SignIn() {
-  const [show, setShow] = useState(false)
-  return (
-    <main className="signin">
-      <section className="visual">
-        <Brand />
-        <Assembly />
-        <div>
-          <small>
-            <Radio /> EDGE AI PLATFORM
-          </small>
-          <h1>Fleet operations</h1>
-          <p>Monitor devices, manage models and coordinate inference across your edge network.</p>
-        </div>
-      </section>
-      <section className="access">
-        <div>
-          <Brand />
-          <h1>Sign in</h1>
-          <p>Use your EdgeFabric account to open the console.</p>
-          <Submit
-            title="Sign in"
-            action={async (data) => {
-              changeSession(await post<Session>("/auth", Object.fromEntries(data)))
-            }}
-          >
-            <label>
-              Username
-              <input required name="username" autoComplete="username" placeholder="Enter your username" />
-            </label>
-            <label>
-              Password
-              <span className="pass">
-                <input
-                  required
-                  name="password"
-                  autoComplete="current-password"
-                  type={show ? "text" : "password"}
-                  placeholder="Enter your password"
-                />
-                <button
-                  type="button"
-                  className="icon"
-                  aria-label={(show ? "Hide" : "Show") + " password"}
-                  onClick={() => setShow(!show)}
-                >
-                  {show ? <EyeOff /> : <Eye />}
-                </button>
-              </span>
-            </label>
-          </Submit>
-        </div>
-      </section>
-    </main>
-  )
-}
+import "./shell.css"
 
 const links = [
   ["fleet", "Fleet", LayoutGrid],
@@ -96,12 +44,13 @@ const links = [
 ] as const
 function Console({ session }: { session: Session }) {
   const [route, setRoute] = useState(window.location.hash)
+  const [compact, setCompact] = useState(false)
   const [menu, setMenu] = useState(false)
   useEffect(() => {
     const update = () => {
       setRoute(window.location.hash)
       setMenu(false)
-      window.scrollTo(0, 0)
+      document.querySelector(".workspace main")?.scrollTo(0, 0)
     }
     window.addEventListener("hashchange", update)
     return () => window.removeEventListener("hashchange", update)
@@ -127,7 +76,7 @@ function Console({ session }: { session: Session }) {
     return true
   })
   const selected = visible.find(([key]) => key === path) || visible[0]
-  const target = path === "devices" && devices.find((d) => d.id === id)
+  const target = path === "devices" ? devices.find((d) => d.id === id) : undefined
   function content() {
     if (path === "devices")
       return target ? (
@@ -165,27 +114,89 @@ function Console({ session }: { session: Session }) {
     }
   }
   return (
-    <div className="shell">
+    <div className={"shell" + (compact ? " compact" : "")}>
+      <div className="rail">
+        <a className="railMark" href="#/fleet" aria-label="EdgeFabric home">
+          <Mark size={40} />
+        </a>
+        <hr />
+        {(
+          [
+            ["fleet", "Fleet overview", House, "purple", ["fleet"]],
+            ["benchmarks", "Benchmarks", AudioLines, "mint", ["benchmarks", "alerts"]],
+            ["models", "Model registry", ChartPie, "orange", ["models", "deployments"]],
+            ["simulator", "Simulator", SquareActivity, "sky", ["simulator", "playground"]],
+            ["admin", "Administration", Settings, "grey", ["admin"]],
+          ] as const
+        ).map(
+          ([key, title, Icon, color, group]) =>
+            visible.some((v) => v[0] === key) && (
+              <a
+                key={key}
+                href={"#/" + key}
+                data-tip={title}
+                aria-label={title}
+                className={"shortcut " + color + (group.some((g) => g === selected[0]) ? " here" : "")}
+              >
+                <Icon />
+              </a>
+            ),
+        )}
+        <button
+          className="icon collapse"
+          title="Toggle sidebar"
+          aria-label="Toggle sidebar"
+          aria-expanded={!compact}
+          onClick={() => setCompact(!compact)}
+        >
+          <PanelLeft />
+        </button>
+      </div>
+      <div className="bar">
+        <button className="icon mobile" onClick={() => setMenu(true)} aria-label="Open menu">
+          <Menu />
+        </button>
+        <a href="#/fleet" className="crumb">
+          EdgeFabric
+        </a>
+        <span className="slash">/</span>
+        <strong>{target?.name || selected[1]}</strong>
+        <Jump pages={visible} devices={devices} />
+        <span
+          title={live ? "Connected to telemetry stream" : "Checking telemetry periodically"}
+          className={"connection " + (live ? "green" : "")}
+        >
+          <Radio />
+          {live ? "Live" : "Polling"}
+        </span>
+        <a className="icon" href="#/alerts" aria-label={"Alerts (" + active + ")"}>
+          <Bell />
+          {active > 0 && <b />}
+        </a>
+        <button
+          className="avatar"
+          aria-label="Account menu"
+          title={session.username}
+          onClick={() => setMenu(true)}
+        >
+          {session.username.charAt(0).toUpperCase()}
+        </button>
+      </div>
       {menu && <button className="scrim" onClick={() => setMenu(false)} aria-label="Dismiss menu" />}
       <aside className={menu ? "open" : ""}>
         <header>
-          <Brand />
-          <button className="icon mobile" onClick={() => setMenu(false)} aria-label="Close menu">
+          <Mark />
+          EdgeFabric
+          <button className="icon" onClick={() => setMenu(false)} aria-label="Close menu">
             <X />
           </button>
         </header>
         <nav>
-          {visible.map(([key, label, Icon], i) => (
+          {visible.map(([key, label, Icon]) => (
             <div key={key}>
-              {(i === 0 || i === 2 || i === 4 || key === "admin") && (
-                <small>
-                  {
-                    { fleet: "Monitor", models: "Manage", benchmarks: "Tools", admin: "System" }[
-                      key as "fleet" | "models" | "benchmarks" | "admin"
-                    ]
-                  }
-                </small>
-              )}
+              {key === "models" && <small>Management</small>}
+              {key === "benchmarks" && <small>Tools</small>}
+              {key === "admin" && <small>System</small>}
               <a
                 href={"#/" + key}
                 aria-current={selected[0] === key ? "page" : undefined}
@@ -210,25 +221,6 @@ function Console({ session }: { session: Session }) {
         </footer>
       </aside>
       <div className="workspace">
-        <div className="bar">
-          <button className="icon mobile" onClick={() => setMenu(true)} aria-label="Open menu">
-            <Menu />
-          </button>
-          <span>Console</span>
-          <ChevronRight />
-          {selected[1]}
-          <span
-            title={live ? "Connected to telemetry stream" : "Checking telemetry periodically"}
-            className={"connection " + (live ? "green" : "")}
-          >
-            <Radio />
-            {live ? "Live" : "Polling"}
-          </span>
-          <a className="icon" href="#/alerts" aria-label={"Alerts (" + active + ")"}>
-            <Bell />
-            {active > 0 && <b />}
-          </a>
-        </div>
         <main>
           <Message error={fleet.error || incidents.error} />
           {content()}

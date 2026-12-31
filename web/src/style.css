@@ -1,18 +1,18 @@
 :root {
-  font-family: "Inter Variable", system-ui, sans-serif;
-  font-size: 14px;
+  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-size: 15px;
   line-height: 1.5;
   color: #191a19;
   background: #f8f9f7;
   font-synthesis: none;
-  --muted: #70736f;
-  --line: #e3e4e1;
+  --muted: #646c68;
+  --line: #e2e6e3;
   --navy: #111612;
-  --blue: #007c51;
+  --blue: #087954;
   --shadow: none;
   --ink: #181918;
-  --accent: #008a56;
-  --radius: 16px;
+  --accent: #087954;
+  --radius: 12px;
   --surface: #fff;
   --soft: #f6f7f5;
 }
@@ -136,10 +136,11 @@ label {
 }
 .primary {
   color: #fff;
-  background: var(--blue);
-  border-color: var(--blue);
-  box-shadow: 0 2px 3px #15332222;
-  padding: 10px 16px;
+  background: #18251f;
+  border-color: #18251f;
+  box-shadow: inset 0 1px #ffffff20, 0 2px 3px #15332217;
+  padding: 9px 15px;
+  font-size: 14px;
 }
 .primary:hover {
   color: #fff;
@@ -186,8 +187,8 @@ h3 {
   overflow-wrap: anywhere;
 }
 h1 {
-  font-size: 22px;
-  font-weight: 620;
+  font-size: 30px;
+  font-weight: 580;
 }
 h2 {
   font-size: 19px;

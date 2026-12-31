@@ -46,8 +46,8 @@ export function Jump({
     <>
       <button className="jump" aria-label="Search console" onClick={() => toggle(true)}>
         <Search />
-        <span>Search devices, pages…</span>
-        <kbd>⌘ K</kbd>
+        <span>Search devices or pages</span>
+        <kbd>{navigator.platform.includes("Mac") ? "⌘ K" : "Ctrl K"}</kbd>
       </button>
       {show && (
         <Modal title="Search console" close={() => toggle(false)}>

@@ -6,10 +6,7 @@ import {
   Bell,
   Boxes,
   ChartNoAxesColumn,
-  AudioLines,
-  House,
-  ChartPie,
-  Settings,
+  ChevronRight,
   PanelLeft,
   FlaskConical,
   LayoutGrid,
@@ -29,7 +26,6 @@ import { Alerts, Detail, Fleet } from "./Fleet"
 import { Deployments, Models } from "./Models"
 import { Admin, Benchmarks, Playground, Simulator } from "./Operations"
 import { Empty, Message } from "./ui"
-import "@fontsource-variable/inter/index.css"
 import "./shell.css"
 
 const links = [
@@ -123,51 +119,18 @@ function Console({ session }: { session: Session }) {
   }
   return (
     <div className={"shell" + (compact ? " compact" : "")}>
-      <div className="rail">
-        <a className="railMark" href="#/fleet" aria-label="EdgeFabric home">
-          <Mark size={40} />
-        </a>
-        <hr />
-        {(
-          [
-            ["fleet", "Fleet overview", House, "purple", ["fleet"]],
-            ["benchmarks", "Benchmarks", AudioLines, "mint", ["benchmarks", "alerts"]],
-            ["models", "Model registry", ChartPie, "orange", ["models", "deployments"]],
-            ["simulator", "Simulator", SquareActivity, "sky", ["simulator", "playground"]],
-            ["admin", "Administration", Settings, "grey", ["admin"]],
-          ] as const
-        ).map(
-          ([key, title, Icon, color, group]) =>
-            visible.some((v) => v[0] === key) && (
-              <a
-                key={key}
-                href={"#/" + key}
-                data-tip={title}
-                aria-label={title}
-                className={"shortcut " + color + (group.some((g) => g === selected[0]) ? " here" : "")}
-              >
-                <Icon />
-              </a>
-            ),
-        )}
-        <button
-          className="icon collapse"
-          title="Toggle sidebar"
-          aria-label="Toggle sidebar"
-          aria-expanded={!compact}
-          onClick={() => setCompact(!compact)}
-        >
+      <div className="bar">
+        <button className="icon collapse" title="Toggle sidebar" aria-label="Toggle sidebar"
+          aria-expanded={!compact} onClick={() => setCompact(!compact)}>
           <PanelLeft />
         </button>
-      </div>
-      <div className="bar">
         <button className="icon mobile" onClick={() => setMenu(true)} aria-label="Open menu">
           <Menu />
         </button>
         <a href="#/fleet" className="crumb">
-          EdgeFabric
+          {target ? "Fleet" : "Workspace"}
         </a>
-        <span className="slash">/</span>
+        <ChevronRight className="slash" />
         <strong>{target?.name || selected[1]}</strong>
         <Jump pages={visible} devices={devices} />
         <span
@@ -181,37 +144,32 @@ function Console({ session }: { session: Session }) {
           <Bell />
           {active > 0 && <b />}
         </a>
-        <button
-          className="avatar"
-          aria-label="Account menu"
-          title={session.username}
-          onClick={() => setMenu(true)}
-        >
-          {session.username.charAt(0).toUpperCase()}
-        </button>
       </div>
       {menu && <button className="scrim" onClick={() => setMenu(false)} aria-label="Dismiss menu" />}
       <aside className={menu ? "open" : ""}>
         <header>
-          <Mark />
-          EdgeFabric
-          <button className="icon" onClick={() => setMenu(false)} aria-label="Close menu">
+          <a href="#/fleet" aria-label="EdgeFabric home" onClick={() => setMenu(false)}>
+            <Mark size={32} /><span>EdgeFabric</span>
+          </a>
+          <button className="icon mobile" onClick={() => setMenu(false)} aria-label="Close menu">
             <X />
           </button>
         </header>
         <nav>
           {visible.map(([key, label, Icon]) => (
             <div key={key}>
-              {key === "models" && <small>Management</small>}
-              {key === "benchmarks" && <small>Tools</small>}
+              {key === "models" && <small>Model management</small>}
+              {key === "benchmarks" && <small>Developer tools</small>}
               {key === "admin" && <small>System</small>}
               <a
                 href={"#/" + key}
+                aria-label={label}
+                title={label}
                 aria-current={selected[0] === key ? "page" : undefined}
                 onClick={() => setMenu(false)}
               >
                 <Icon />
-                {label}
+                <span>{label}</span>
                 {key === "alerts" && active > 0 && <em>{active}</em>}
               </a>
             </div>

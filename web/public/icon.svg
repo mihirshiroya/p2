@@ -1,22 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="face" x2=".3" y2="1">
-      <stop stop-color="#25382a"/>
-      <stop offset=".45" stop-color="#0e1912"/>
-      <stop offset="1" stop-color="#050c08"/>
-    </linearGradient>
-    <linearGradient id="pulse" x2="1" y2=".2">
-      <stop stop-color="#6ded91"/>
-      <stop offset=".5" stop-color="#c3ff89"/>
-      <stop offset="1" stop-color="#78fc82"/>
-    </linearGradient>
-    <filter id="bloom" x="-.5" y="-.5" width="2" height="2">
-      <feGaussianBlur stdDeviation="4"/>
-    </filter>
-    <path id="signal" d="M11 33h8l7-15 10 28 7-18 3 5h7" stroke-linecap="round" stroke-linejoin="round"/>
-  </defs>
-  <rect width="64" height="64" rx="17" fill="url(#face)"/>
-  <rect x="1" y="1" width="62" height="62" rx="16" stroke="#b4ffb2" stroke-opacity=".18" stroke-width="2"/>
-  <use href="#signal" filter="url(#bloom)" stroke="#57fa51" stroke-width="7" opacity=".7"/>
-  <use href="#signal" stroke="url(#pulse)" stroke-width="4.5"/>
+<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" fill="none">
+  <rect width="64" height="64" rx="16" fill="#12271f"/>
+  <path d="M10 33h9l7-17 11 32 7-20 3 5h7" stroke="#90edbd" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
 </svg>

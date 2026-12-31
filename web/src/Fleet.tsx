@@ -1,29 +1,19 @@
 import { useState, type ReactNode } from "react"
 import {
-  Activity,
   ArrowLeft,
   ArrowUpRight,
-  Bell,
   ChartNoAxesColumn,
-  ChartSpline,
   Check,
   ChevronDown,
   CircleCheck,
-  Cpu,
-  Gauge,
-  LayoutGrid,
-  Monitor,
   Plus,
   Search,
-  Server,
-  Thermometer,
   TriangleAlert,
-  Zap,
-  type LucideIcon,
 } from "lucide-react"
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { post, useRows, type Device, type Incident } from "./api"
 import { date, Empty, fmt, go, Message, Modal, Rows, Status, Submit } from "./ui"
+import { DeviceList } from "./DeviceList"
 import "./fleet.css"
 
 type Props = { devices: Device[]; alerts: Incident[]; admin: boolean }
@@ -34,14 +24,9 @@ const metrics = [
   { key: "power", title: "Device power draw", name: "Power", unit: " W", step: 1 },
 ] as const
 type Key = (typeof metrics)[number]["key"]
-type Stat = [LucideIcon, string, ReactNode, ReactNode]
-const tabs = [
-  ["Overview", LayoutGrid],
-  ["Devices", Server],
-  ["Performance", ChartSpline],
-  ["Alerts", Bell],
-] as const
-type Tab = (typeof tabs)[number][0]
+type Stat = [string, ReactNode, ReactNode]
+const tabs = ["Overview", "Devices", "Performance", "Alerts"] as const
+type Tab = (typeof tabs)[number]
 const href = (id: string) => "#/devices/" + encodeURIComponent(id)
 const reading = (n: number) => (Number.isFinite(n) ? String(+n.toFixed(1)) : "—")
 function mean(devices: Device[], key: Key) {
@@ -52,12 +37,9 @@ function mean(devices: Device[], key: Key) {
 function Stats({ items }: { items: Stat[] }) {
   return (
     <div className="fl-stats">
-      {items.map(([Icon, label, value, note]) => (
+      {items.map(([label, value, note]) => (
         <div key={label} className="fl-stat">
-          <span>
-            <Icon />
-            {label}
-          </span>
+          <span>{label}</span>
           <strong>{value}</strong>
           <div>{note}</div>
         </div>
@@ -161,8 +143,8 @@ function Comparison({
   )
 }
 
-const colors = ["#008a56", "#ec8839", "#8577d4"]
-const tick = { fontSize: 11, fill: "#797d79" }
+const colors = ["#078459", "#5284b6", "#ab6818"]
+const tick = { fontSize: 12, fill: "#797d79" }
 function Trend({
   device,
   extended = false,
@@ -180,13 +162,16 @@ function Trend({
     <section className="fl-trend fl-panel">
       <div className="fl-chart-title">
         <div>
-          <h2>{thermal ? "Temperature & power" : "Inference latency"}</h2>
+          <h2>
+            {thermal ? "Temperature & power" : "Inference latency"}
+            {!extended && <span className="fl-context">{device.name}</span>}
+          </h2>
           <p>
             {extended
               ? thermal
                 ? "Temperature (°C) and power (W)"
                 : "Latency percentiles in milliseconds"
-              : device.name}
+              : "Latest " + rows.length + (rows.length === 1 ? " sample" : " samples")}
           </p>
         </div>
         {!extended && (
@@ -217,7 +202,7 @@ function Trend({
               <defs>
                 {keys.map((key, i) => (
                   <linearGradient key={key} id={"trend-" + key} x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor={colors[i]} stopOpacity=".19" />
+                    <stop offset="0%" stopColor={colors[i]} stopOpacity=".32" />
                     <stop offset="100%" stopColor={colors[i]} stopOpacity=".01" />
                   </linearGradient>
                 ))}
@@ -225,9 +210,12 @@ function Trend({
               <CartesianGrid strokeDasharray="3 4" stroke="#e3e6e3" vertical={false} />
               <XAxis
                 dataKey="ts"
+                type="number"
+                domain={["dataMin", "dataMax"]}
                 tickFormatter={(ts) => new Date(ts).toLocaleTimeString([], { hour12: false })}
                 tick={tick}
-                minTickGap={20}
+                minTickGap={30}
+                tickCount={7}
                 axisLine={false}
                 tickLine={false}
                 tickMargin={9}
@@ -251,7 +239,7 @@ function Trend({
                   type="monotone"
                   stroke={colors[i]}
                   fill={"url(#trend-" + key + ")"}
-                  strokeWidth={2.2}
+                  strokeWidth={2.3}
                   dot={rows.length === 1}
                   isAnimationActive={false}
                 />
@@ -279,7 +267,10 @@ export function Fleet({ devices, alerts, admin }: Props) {
   const [selected, setSelected] = useState("")
   const active = alerts.filter((a) => a.active)
   const online = devices.filter((d) => d.online)
-  const current = online.find((d) => d.id === selected) || online[Math.floor(online.length / 2)]
+  const current =
+    online.find((d) => d.id === selected) ||
+    online.find((d) => active.some((a) => a.device === d.id)) ||
+    online[0]
   const filtered = devices.filter(
     (d) =>
       (filter === "all" || filter === (d.online ? "online" : "offline")) &&
@@ -291,12 +282,8 @@ export function Fleet({ devices, alerts, admin }: Props) {
   return (
     <div className="fl">
       <div className="fl-head">
-        <span className="fl-head-icon">
-          <ChartNoAxesColumn />
-        </span>
         <div>
           <h1>Fleet analytics</h1>
-          <p>Monitor device health, utilization and inference performance.</p>
         </div>
         {admin && (
           <button className="primary" onClick={() => setEnrolling(true)}>
@@ -306,9 +293,8 @@ export function Fleet({ devices, alerts, admin }: Props) {
         )}
       </div>
       <div className="fl-tabs" role="group" aria-label="Fleet sections">
-        {tabs.map(([title, Icon]) => (
+        {tabs.map((title) => (
           <button key={title} aria-pressed={tab === title} onClick={() => setTab(title)}>
-            <Icon />
             {title}
           </button>
         ))}
@@ -317,7 +303,6 @@ export function Fleet({ devices, alerts, admin }: Props) {
         <Stats
           items={[
             [
-              Monitor,
               "Online devices",
               <>
                 {online.length}
@@ -326,7 +311,6 @@ export function Fleet({ devices, alerts, admin }: Props) {
               devices.length ? devices.length - online.length + " offline" : "Awaiting enrollment",
             ],
             [
-              Thermometer,
               "Avg. temperature",
               <>
                 {reading(mean(online, "temperature"))}
@@ -337,16 +321,16 @@ export function Fleet({ devices, alerts, admin }: Props) {
                 : "Awaiting telemetry",
             ],
             [
-              Gauge,
               "Avg. p99 latency",
               <>
                 {reading(mean(online, "p99"))}
                 <small> ms</small>
               </>,
-              misses + (misses === 1 ? " deadline miss" : " deadline misses"),
+              online.length
+                ? misses + (misses === 1 ? " deadline miss" : " deadline misses")
+                : "Awaiting telemetry",
             ],
             [
-              TriangleAlert,
               "Active alerts",
               active.length,
               affected + " " + (affected === 1 ? "device" : "devices") + " affected",
@@ -354,7 +338,30 @@ export function Fleet({ devices, alerts, admin }: Props) {
           ]}
         />
       )}
-      {(overview || tab === "Performance") &&
+      {overview && current && (
+        <div className="fl-focus">
+          <Trend device={current} />
+          <section className="fl-load">
+            <h2>Device utilization</h2>
+            <div role="group" aria-label="Inspect latency by device">
+              {online.map((d) => (
+                <button key={d.id} aria-pressed={current.id === d.id} onClick={() => setSelected(d.id)}>
+                  <span>{d.name}</span>
+                  {active.some((a) => a.device === d.id) && <TriangleAlert aria-label="Active alert" />}
+                  <strong>{reading(d.utilization)}%</strong>
+                  <span className="load-meter">
+                    <span style={{ width: Math.max(0, Math.min(100, d.utilization)) + "%" }} />
+                  </span>
+                </button>
+              ))}
+            </div>
+            <button className="link" onClick={() => setTab("Devices")}>
+              All devices ({devices.length})
+            </button>
+          </section>
+        </div>
+      )}
+      {tab === "Performance" &&
         (current ? (
           <div className="fl-charts">
             <Comparison devices={devices} selected={current} choose={setSelected} />
@@ -378,7 +385,7 @@ export function Fleet({ devices, alerts, admin }: Props) {
           ]}
         />
       )}
-      {(overview || tab === "Devices") && (
+      {(tab === "Devices" || (overview && !current)) && (
         <>
           <div className="fl-tools">
             <h2>
@@ -408,44 +415,7 @@ export function Fleet({ devices, alerts, admin }: Props) {
           ) : !filtered.length ? (
             <Empty>No devices match your filters.</Empty>
           ) : (
-            <div className="fl-devices">
-              {filtered.map((d) => {
-                const count = active.filter((a) => a.device === d.id).length
-                return (
-                  <a key={d.id} className="card fl-device" href={href(d.id)}>
-                    <div className="fl-device-title">
-                      <Cpu />
-                      <div>
-                        <h3>{d.name}</h3>
-                        <p>{d.board}</p>
-                      </div>
-                      <Status online={d.online} />
-                    </div>
-                    <div className="fl-metrics">
-                      {metrics.slice(1).map((m) => (
-                        <span key={m.key}>
-                          {m.name}
-                          <strong>{d.online ? fmt(d[m.key], m.unit) : "—"}</strong>
-                        </span>
-                      ))}
-                    </div>
-                    <div className="fl-usage">
-                      Utilization <strong>{d.online ? fmt(d.utilization, "%") : "—"}</strong>
-                    </div>
-                    <progress aria-label="Utilization" max="100" value={d.online ? d.utilization : 0} />
-                    <div className="fl-device-foot">
-                      {d.id}
-                      {count > 0 && (
-                        <b>
-                          {count} active {count === 1 ? "alert" : "alerts"}
-                        </b>
-                      )}
-                      <ArrowUpRight />
-                    </div>
-                  </a>
-                )
-              })}
-            </div>
+            <DeviceList devices={filtered} alerts={active} />
           )}
         </>
       )}
@@ -531,9 +501,6 @@ export function Detail({ device: d }: { device: Device }) {
         Fleet overview
       </button>
       <div className="fl-head">
-        <span className="fl-head-icon">
-          <Cpu />
-        </span>
         <div>
           <h1>{d.name}</h1>
           <p>
@@ -544,10 +511,10 @@ export function Detail({ device: d }: { device: Device }) {
       </div>
       <Stats
         items={[
-          [Gauge, "Utilization", fmt(d.utilization, "%"), "Last reading"],
-          [Zap, "Queue depth", fmt(d.queue), "Pending jobs"],
-          [Activity, "Misses", fmt(d.misses), "Deadline overruns"],
-          [TriangleAlert, "Crashes", fmt(d.crashes), "Worker failures"],
+          ["Utilization", fmt(d.utilization, "%"), "Last reading"],
+          ["Queue depth", fmt(d.queue), "Pending jobs"],
+          ["Misses", fmt(d.misses), "Deadline overruns"],
+          ["Crashes", fmt(d.crashes), "Worker failures"],
         ]}
       />
       <div className="fl-charts fl-detail">

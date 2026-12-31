@@ -693,10 +693,6 @@ dialog p {
   .card {
     padding: 16px;
   }
-  .bar > span:first-of-type,
-  .bar > svg {
-    display: none;
-  }
   .assembly {
     width: 260px;
     right: -77px;

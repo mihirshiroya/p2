@@ -1,48 +1,19 @@
 import { useEffect, useState, type ReactNode } from "react"
-import {
-  Download,
-  Play,
-  UserPlus,
-  type LucideIcon,
-  ArrowLeftRight,
-  ChartNoAxesColumn,
-  Gauge,
-  Cpu,
-  Zap,
-  Search,
-  ShieldCheck,
-  Users,
-  History,
-  FileImage,
-  ScanLine,
-  Radio,
-  TriangleAlert,
-  MonitorCog,
-  Thermometer,
-  Activity,
-  Timer,
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react"
+import { Download, ArrowLeftRight, Search, FileImage, ChevronLeft, ChevronRight } from "lucide-react"
 import { type Device, type Benchmark, type Estimate, useRows, downloadReport, post } from "./api"
 import "./operations.css"
 import { date, field, fmt, Message, Modal, Rows, SelectDevice, Submit } from "./ui"
 
-export function Metrics({ items }: { items: [LucideIcon, string, ReactNode, string][] }) {
+export function Metrics({ items }: { items: [string, ReactNode][] }) {
   return (
-    <section className="op-metrics">
-      {items.map(([Icon, label, value, hint]) => (
+    <dl className="op-metrics">
+      {items.map(([label, value]) => (
         <div className="op-metric" key={label}>
-          <div className="op-caption">
-            <Icon />
-            {label}
-          </div>
-          <strong>{value}</strong>
-          <small>{hint}</small>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
         </div>
       ))}
-    </section>
+    </dl>
   )
 }
 export function Tabs({
@@ -64,22 +35,9 @@ export function Tabs({
     </div>
   )
 }
-export function Blank({
-  icon: Icon,
-  title,
-  hint,
-  children,
-}: {
-  icon: LucideIcon
-  title: string
-  hint: string
-  children?: ReactNode
-}) {
+export function Blank({ title, hint, children }: { title: string; hint: string; children?: ReactNode }) {
   return (
     <div className="op-blank">
-      <span>
-        <Icon />
-      </span>
       <h3>{title}</h3>
       <p>{hint}</p>
       {children}
@@ -87,24 +45,21 @@ export function Blank({
   )
 }
 function title(run: Benchmark) {
-  return run.device + " · " + date(run.ts) + " · " + run.id.slice(0, 5)
+  return run.device + " · " + date(run.ts) + " · " + run.samples + " samples"
 }
 function Compare({ runs }: { runs: Benchmark[] }) {
-  const [left, setLeft] = useState(runs[1].id)
+  const [left, setLeft] = useState((runs.slice(1).find((r) => r.device === runs[0].device) || runs[1]).id)
   const [right, setRight] = useState(runs[0].id)
-  const a = runs.find((r) => r.id === left)
-  const b = runs.find((r) => r.id === right)
+  const a = runs.find((r) => r.id === left) || runs[1]
+  const b = runs.find((r) => r.id === right) || runs[0]
   return (
     <article className="op-panel">
       <header>
-        <h3>
-          <ChartNoAxesColumn />
-          Compare runs
-        </h3>
+        <h3>Compare runs</h3>
         <button
           onClick={() => {
-            setLeft(right)
-            setRight(left)
+            setLeft(b.id)
+            setRight(a.id)
           }}
         >
           <ArrowLeftRight />
@@ -114,7 +69,7 @@ function Compare({ runs }: { runs: Benchmark[] }) {
       <section className="op-pair">
         <label>
           <span className="op-key">Baseline</span>
-          <select value={left} onChange={(e) => setLeft(e.target.value)}>
+          <select value={a.id} onChange={(e) => setLeft(e.target.value)}>
             {runs.map((r) => (
               <option key={r.id} value={r.id}>
                 {title(r)}
@@ -124,7 +79,7 @@ function Compare({ runs }: { runs: Benchmark[] }) {
         </label>
         <label>
           <span className="op-key op-green">Candidate</span>
-          <select value={right} onChange={(e) => setRight(e.target.value)}>
+          <select value={b.id} onChange={(e) => setRight(e.target.value)}>
             {runs.map((r) => (
               <option key={r.id} value={r.id}>
                 {title(r)}
@@ -133,12 +88,17 @@ function Compare({ runs }: { runs: Benchmark[] }) {
           </select>
         </label>
       </section>
-      {a && b && a.id !== b.id ? (
+      {a.id !== b.id && a.device !== b.device && (
+        <p className="op-context">
+          These runs used different devices. Differences include the effect of hardware and workload.
+        </p>
+      )}
+      {a.id !== b.id ? (
         <div className="op-chart">
           {(["p50", "p95", "p99", "power"] as const).map((k) => {
             const unit = k === "power" ? " W" : " ms"
             const scale = Math.max(a[k], b[k]) || 1
-            const delta = b[k] - a[k]
+            const delta = +(b[k] - a[k]).toFixed(2)
             return (
               <div key={k}>
                 <header>
@@ -177,17 +137,16 @@ export function Benchmarks({ devices, operate }: { devices: Device[]; operate: b
       <header>
         <div>
           <h1>Benchmarks</h1>
-          <p>Compare averages of device-reported latency percentiles and power.</p>
+          <p>Each run averages latency percentiles and power across up to 120 device samples.</p>
         </div>
         {operate && (
           <button className="primary" onClick={() => setLaunch(true)}>
-            <Play />
             Run benchmark
           </button>
         )}
       </header>
       <Message error={runs.error || error} />
-      {runs.data && runs.data.length > 1 && <Compare key={runs.data[0].id} runs={runs.data} />}
+      {runs.data && runs.data.length > 1 && <Compare runs={runs.data} />}
       <section className="op-table">
         <header>
           <h2>Run history</h2>
@@ -206,8 +165,13 @@ export function Benchmarks({ devices, operate }: { devices: Device[]; operate: b
         </header>
         {!runs.data?.length ? (
           <Blank
-            icon={ChartNoAxesColumn}
-            title={runs.isLoading ? "Loading reports…" : "No benchmark reports yet"}
+            title={
+              runs.isLoading
+                ? "Loading reports…"
+                : runs.error
+                  ? "Reports unavailable"
+                  : "No benchmark reports yet"
+            }
             hint={
               operate
                 ? "Run a benchmark to summarize recent telemetry. Run a second to compare latency and power."
@@ -238,9 +202,7 @@ export function Benchmarks({ devices, operate }: { devices: Device[]; operate: b
             ]}
           />
         )}
-        {runs.data?.length === 1 && (
-          <p className="op-note">A second report unlocks comparison of latency and power.</p>
-        )}
+        {runs.data?.length === 1 && <p className="op-note">Run a second benchmark to compare results.</p>}
       </section>
       {launch && (
         <Modal title="Run benchmark" close={() => setLaunch(false)}>
@@ -284,15 +246,12 @@ export function Playground({ devices }: { devices: Device[] }) {
       <header>
         <div>
           <h1>Playground</h1>
-          <p>Estimate placement for a test image. Results are simulated.</p>
+          <p>Simulate placement using the latest device telemetry. The image is checked for format only.</p>
         </div>
       </header>
       <section className="op-pair">
         <article className="op-panel">
-          <h3>
-            <FileImage />
-            Test input
-          </h3>
+          <h3>Test input</h3>
           <Submit
             title="Estimate placement"
             disabled={!devices.length}
@@ -329,30 +288,26 @@ export function Playground({ devices }: { devices: Device[] }) {
         </article>
         <article className="op-panel" aria-live="polite">
           <header>
-            <h3>
-              <ScanLine />
-              Scheduling estimate
-            </h3>
-            <span className="op-label">Simulated</span>
+            <h3>Scheduling estimate</h3>
           </header>
           {!estimate ? (
             <Blank
-              icon={Cpu}
               title={busy ? "Estimating placement…" : file ? "Image selected" : "Waiting for a test image."}
-              hint="The estimate uses recent device telemetry. No inference runs on the image."
+              hint="Select a device and image to see the processor, model variant and estimated latency."
             />
           ) : (
             <div className="op-estimate">
               <div className="op-metric">
-                <div className="op-caption">
-                  <Timer />
-                  Estimated latency
-                </div>
+                <div className="op-caption">Estimated latency</div>
                 <strong>{fmt(estimate.latency, " ms")}</strong>
                 <div className="op-track">
                   <span style={{ width: Math.min(100, estimate.latency) + "%" }} />
                 </div>
-                <small>Compared with a 100 ms deadline</small>
+                <small>
+                  {estimate.latency > 100
+                    ? fmt(estimate.latency - 100, " ms over the 100 ms deadline")
+                    : fmt(100 - estimate.latency, " ms left before the 100 ms deadline")}
+                </small>
               </div>
               <header>
                 <span>Processor</span>
@@ -370,6 +325,13 @@ export function Playground({ devices }: { devices: Device[] }) {
     </>
   )
 }
+const faultNames: Record<string, string> = {
+  normal: "Normal",
+  heat: "High temperature",
+  load: "Excess load",
+  crash: "Worker crash",
+  offline: "Network outage",
+}
 export function Simulator({ devices }: { devices: Device[] }) {
   const [target, setTarget] = useState<Device>()
   const [group, setGroup] = useState("All devices")
@@ -380,45 +342,39 @@ export function Simulator({ devices }: { devices: Device[] }) {
       : group === "Fault active"
         ? active
         : devices.filter((d) => !active.includes(d))
+  const online = filtered.filter((d) => d.online)
+  const mean = online.length ? online.reduce((sum, d) => sum + d.utilization, 0) / online.length : undefined
+  const latest = Math.max(0, ...filtered.map((d) => d.ts))
   return (
     <>
       <header>
         <div>
           <h1>Simulator</h1>
-          <p>Inject a fault on a simulated device or restore normal operation.</p>
+          <p>Fault changes take effect at the next simulator check-in.</p>
         </div>
       </header>
-      <Metrics
-        items={[
-          [
-            Radio,
-            "Online",
-            devices.filter((d) => d.online).length,
-            "Of " + devices.length + " enrolled devices",
-          ],
-          [
-            Gauge,
-            "Mean utilization",
-            devices.some((d) => d.online)
-              ? fmt(
-                  devices.filter((d) => d.online).reduce((v, d) => v + d.utilization, 0) /
-                    devices.filter((d) => d.online).length,
-                  "%",
-                )
-              : "—",
-            "Online devices",
-          ],
-          [TriangleAlert, "Faults active", active.length, "Requested fault modes"],
-        ]}
-      />
+      {!!devices.length && (
+        <>
+          <div className="op-tools">
+            <Tabs items={["All devices", "Normal", "Fault active"]} selected={group} choose={setGroup} />
+            {latest > 1 && <small>Latest reading · {date(latest)}</small>}
+          </div>
+          <Metrics
+            items={[
+              ["Online", online.length + " / " + filtered.length],
+              ["Mean utilization", fmt(mean, "%")],
+              ["Faults active", filtered.filter((d) => active.includes(d)).length],
+            ]}
+          />
+        </>
+      )}
       <section className="op-table">
         <header>
           <h2>Device controls</h2>
+          <small>Utilization average includes online devices only.</small>
         </header>
-        <Tabs items={["All devices", "Normal", "Fault active"]} selected={group} choose={setGroup} />
         {!devices.length ? (
           <Blank
-            icon={MonitorCog}
             title="No devices connected"
             hint="Connect a simulator to test heat, load, worker crashes and network outages."
           />
@@ -431,31 +387,26 @@ export function Simulator({ devices }: { devices: Device[] }) {
               <div>
                 <a className="op-device" href={"#/devices/" + encodeURIComponent(d.id)}>
                   {d.name}
-                  <ArrowUpRight />
                 </a>
-                <small>{d.board}</small>
+                <small>
+                  {d.board}
+                  {!d.online ? " · Offline" : ""}
+                </small>
               </div>,
-              <span className={"op-sensor " + (d.temperature >= 80 ? "op-high" : "")}>
-                <Thermometer />
-                {fmt(d.temperature, " °C")}
+              <span className={"op-sensor " + (d.online && d.temperature >= 80 ? "op-high" : "")}>
+                {d.online ? fmt(d.temperature, " °C") : "—"}
               </span>,
               <div>
-                <span className="op-sensor">
-                  <Activity />
-                  {fmt(d.utilization, "%")}
-                </span>
+                <span className="op-sensor">{d.online ? fmt(d.utilization, "%") : "—"}</span>
                 <div className="op-track">
-                  <span style={{ width: d.utilization + "%" }} />
+                  <span style={{ width: (d.online ? d.utilization : 0) + "%" }} />
                 </div>
               </div>,
-              <span className="op-sensor">
-                <Zap />
-                {fmt(d.power, " W")}
+              <span className="op-sensor">{d.online ? fmt(d.power, " W") : "—"}</span>,
+              <span className={active.includes(d) ? "op-high" : ""}>
+                {faultNames[d.fault] || d.fault || "Normal"}
               </span>,
-              <span className={"badge " + (active.includes(d) ? "amber" : "green")}>
-                {d.fault || "normal"}
-              </span>,
-              date(d.ts),
+              d.ts > 1 ? date(d.ts) : "Awaiting data",
               <button onClick={() => setTarget(d)}>Change fault</button>,
             ]}
           />
@@ -475,14 +426,17 @@ export function Simulator({ devices }: { devices: Device[] }) {
             <label>
               Fault mode
               <select name="fault" defaultValue={target.fault}>
-                <option value="normal">Normal operation</option>
-                <option value="heat">High temperature</option>
-                <option value="load">Excess load</option>
-                <option value="crash">Worker crash</option>
-                <option value="offline">Network outage</option>
+                {Object.entries(faultNames).map(([key, name]) => (
+                  <option key={key} value={key}>
+                    {key === "normal" ? "Normal operation" : name}
+                  </option>
+                ))}
               </select>
             </label>
-            <p>The simulator receives this setting on its next check-in.</p>
+            <p>
+              {target.id} currently requests {faultNames[target.fault]?.toLowerCase() || "normal"} mode.
+              Choose normal operation to clear a fault.
+            </p>
           </Submit>
         </Modal>
       )}
@@ -505,52 +459,39 @@ export function Admin() {
       <header>
         <div>
           <h1>Administration</h1>
-          <p>Manage console access and review changes.</p>
         </div>
         <button className="primary" onClick={() => setCreating(true)}>
-          <UserPlus />
           Add user
         </button>
       </header>
       <Message error={users.error || audit.error} />
-      <Metrics
-        items={[
-          [ShieldCheck, "Admins", usersList.filter((u) => u.role === "ADMIN").length, "Full console access"],
-          [
-            MonitorCog,
-            "Operators",
-            usersList.filter((u) => u.role === "OPERATOR").length,
-            "Device and model controls",
-          ],
-          [Users, "Viewers", usersList.filter((u) => u.role === "VIEWER").length, "Read-only access"],
-        ]}
-      />
+      {users.data && (
+        <Metrics
+          items={[
+            ["Admins", usersList.filter((u) => u.role === "ADMIN").length],
+            ["Operators", usersList.filter((u) => u.role === "OPERATOR").length],
+            ["Viewers", usersList.filter((u) => u.role === "VIEWER").length],
+          ]}
+        />
+      )}
       <div className="op-admin">
         <section className="op-table">
           <header>
-            <h2>
-              <Users />
-              Users
-            </h2>
+            <h2>Users</h2>
           </header>
           <Rows
             columns={["Username", "Role"]}
             rows={usersList}
+            empty={users.isLoading ? "Loading users…" : users.error ? "Users unavailable" : "No users."}
             render={(u) => [
-              <div className="op-account">
-                <span>{u.username[0]?.toUpperCase()}</span>
-                {u.username}
-              </div>,
+              <div className="op-account">{u.username}</div>,
               <span className="op-label">{u.role.toLowerCase()}</span>,
             ]}
           />
         </section>
         <section className="op-table">
           <header>
-            <h2>
-              <History />
-              Audit log
-            </h2>
+            <h2>Audit log</h2>
             <div className="op-search">
               <Search />
               <input
@@ -568,7 +509,15 @@ export function Admin() {
           <Rows
             columns={["Time", "Actor", "Action"]}
             rows={log.slice(page * pageSize, (page + 1) * pageSize)}
-            empty={query ? "No matching activity." : "Changes to your console will appear here."}
+            empty={
+              audit.isLoading
+                ? "Loading activity…"
+                : audit.error
+                  ? "Activity unavailable"
+                  : query
+                    ? "No matching activity."
+                    : "No changes recorded."
+            }
             render={(r) => [date(r.ts), <strong>{r.actor}</strong>, r.action]}
           />
           {log.length > pageSize && (
@@ -619,9 +568,9 @@ export function Admin() {
             <label>
               Role
               <select name="role">
-                <option>VIEWER</option>
-                <option>OPERATOR</option>
-                <option>ADMIN</option>
+                <option value="VIEWER">Viewer · Read only</option>
+                <option value="OPERATOR">Operator · Manage devices and models</option>
+                <option value="ADMIN">Admin · Manage users and access</option>
               </select>
             </label>
           </Submit>

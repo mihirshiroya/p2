@@ -1,20 +1,5 @@
 import { useState } from "react"
-import {
-  ArrowRight,
-  PackagePlus,
-  Rocket,
-  Undo2,
-  Boxes,
-  Layers3,
-  Search,
-  Cpu,
-  CheckCheck,
-  Timer,
-  Zap,
-  Target,
-  RotateCcw,
-  ChartScatter,
-} from "lucide-react"
+import { Search, Undo2 } from "lucide-react"
 import { Metrics, Tabs, Blank } from "./Operations"
 import {
   CartesianGrid,
@@ -37,10 +22,7 @@ function ModelChart({ models }: { models: Model[] }) {
     <section className="op-pair">
       <article className="op-panel">
         <header>
-          <h3>
-            <ChartScatter />
-            Accuracy vs. {axis}
-          </h3>
+          <h3>Accuracy vs. {axis}</h3>
           <select
             value={axis}
             aria-label="Chart metric"
@@ -50,23 +32,27 @@ function ModelChart({ models }: { models: Model[] }) {
             <option value="energy">Energy (mJ)</option>
           </select>
         </header>
-        <ResponsiveContainer width="100%" height={212}>
+        <ResponsiveContainer width="100%" height={190}>
           <ScatterChart margin={{ top: 16, right: 24, left: 0, bottom: 8 }}>
-            <CartesianGrid stroke="#dedfdd" strokeDasharray="4" />
+            <CartesianGrid stroke="#d9dfdc" strokeDasharray="4" />
             <XAxis
               dataKey={axis}
               name={axis}
               type="number"
               unit={axis === "latency" ? " ms" : " mJ"}
-              tick={{ fontSize: 11 }}
+              tick={{ fontSize: 13, fill: "#565f5b" }}
+              tickLine={false}
+              axisLine={false}
             />
             <YAxis
               dataKey="percent"
               name="Accuracy"
               type="number"
               unit="%"
-              domain={[0, 100]}
-              tick={{ fontSize: 11 }}
+              domain={[(low: number) => Math.max(0, Math.floor(low / 10) * 10 - 10), 100]}
+              tick={{ fontSize: 13, fill: "#565f5b" }}
+              tickLine={false}
+              axisLine={false}
             />
             <ZAxis dataKey="label" name="Variant" type="category" range={[90, 90]} />
             <Tooltip cursor={{ strokeDasharray: "4" }} />
@@ -76,7 +62,7 @@ function ModelChart({ models }: { models: Model[] }) {
                 percent: +(m.accuracy * 100).toFixed(2),
                 label: m.name + " v" + m.version + " · " + m.processor,
               }))}
-              fill="#12946b"
+              fill="#087954"
               isAnimationActive={false}
             />
           </ScatterChart>
@@ -84,10 +70,10 @@ function ModelChart({ models }: { models: Model[] }) {
       </article>
       <article className="op-panel">
         <header>
-          <h3>
-            {axis === "latency" ? <Timer /> : <Zap />}Lowest {axis}
-          </h3>
-          <small>Top {leaders.length}</small>
+          <h3>Lowest {axis}</h3>
+          <small>
+            {leaders.length} of {models.length} variants
+          </small>
         </header>
         <div className="op-leaders">
           {leaders.map((m) => (
@@ -126,52 +112,66 @@ export function Models({ operate }: { operate: boolean }) {
       <header>
         <div>
           <h1>Models</h1>
-          <p>Compare variant profiles and register artifacts.</p>
         </div>
         {operate && (
           <button className="primary" onClick={() => setUpload(true)}>
-            <PackagePlus />
             Upload model
           </button>
         )}
       </header>
       <Message error={models.error} />
-      <Metrics
-        items={[
-          [Boxes, "Model families", new Set(all.map((m) => m.name)).size, "Distinct model names"],
-          [Layers3, "Variants", all.length, processors.join(" · ") || "No targets yet"],
-          [
-            Target,
-            "Best accuracy",
-            all.length ? fmt(Math.max(...all.map((m) => m.accuracy)) * 100, "%") : "—",
-            "Across registered profiles",
-          ],
-        ]}
-      />
-      {!!variants.length && <ModelChart models={variants} />}
-      <section className="op-table">
-        <header>
-          <h2>Variant registry</h2>
-          {!!all.length && (
+      {!!all.length && (
+        <>
+          <div className="op-tools">
+            <Tabs items={["All", ...processors]} selected={processor} choose={filter} />
             <div className="op-search">
               <Search />
               <input
                 aria-label="Search variants"
                 type="search"
-                placeholder="Find a model or hash"
+                placeholder="Name, version or SHA-256"
                 value={query}
                 onChange={(e) => search(e.target.value)}
               />
             </div>
+          </div>
+          <Metrics
+            items={[
+              ["Models", new Set(variants.map((m) => m.name)).size],
+              ["Variants", variants.length],
+              [
+                "Best accuracy",
+                variants.length ? fmt(Math.max(...variants.map((m) => m.accuracy)) * 100, "%") : "—",
+              ],
+            ]}
+          />
+        </>
+      )}
+      {!!variants.length && <ModelChart models={variants} />}
+      <section className="op-table">
+        <header>
+          <h2>Variant registry</h2>
+          {variants.length !== all.length && (
+            <button
+              className="link"
+              onClick={() => {
+                search("")
+                filter("All")
+              }}
+            >
+              Clear filters
+            </button>
           )}
         </header>
-        {processors.length > 0 && (
-          <Tabs items={["All", ...processors]} selected={processor} choose={filter} />
-        )}
         {!all.length ? (
           <Blank
-            icon={Boxes}
-            title={models.isLoading ? "Loading variants…" : "No variants registered."}
+            title={
+              models.isLoading
+                ? "Loading variants…"
+                : models.error
+                  ? "Registry unavailable"
+                  : "No variants registered"
+            }
             hint={
               operate
                 ? "Upload an ONNX, HEF, TensorRT, BIN or TFLite file with a measured profile."
@@ -195,10 +195,7 @@ export function Models({ operate }: { operate: boolean }) {
               <strong>
                 {m.name} · v{m.version}
               </strong>,
-              <span className="op-label">
-                <Cpu />
-                {m.processor}
-              </span>,
+              m.processor,
               fmt(m.accuracy * 100, "%"),
               fmt(m.latency, " ms"),
               fmt(m.energy, " mJ"),
@@ -208,8 +205,12 @@ export function Models({ operate }: { operate: boolean }) {
               </details>,
               ...(operate
                 ? [
-                    <button className="link" onClick={() => go("/deployments/" + encodeURIComponent(m.id))}>
-                      Deploy <ArrowRight />
+                    <button
+                      className="link"
+                      aria-label={"Deploy " + m.name + " v" + m.version + " on " + m.processor}
+                      onClick={() => go("/deployments/" + encodeURIComponent(m.id))}
+                    >
+                      Deploy
                     </button>,
                   ]
                 : []),
@@ -222,6 +223,7 @@ export function Models({ operate }: { operate: boolean }) {
           <Submit
             title="Register variant"
             action={async (data) => {
+              if (!(data.get("file") as File).size) throw new Error("Choose a non-empty model file.")
               if ((data.get("file") as File).size > 100 * 1024 * 1024)
                 throw new Error("The maximum artifact size is 100 MB.")
               await post("/models", data)
@@ -293,6 +295,10 @@ function Rollout({
   const [selected, setSelected] = useState<string[]>([])
   const [review, setReview] = useState(false)
   const model = models.find((m) => m.id === modelId)
+  const unavailable = selected.filter(
+    (id) => !devices.find((d) => d.id === id)?.processors.includes(model?.processor || ""),
+  )
+  const offline = selected.filter((id) => !devices.find((d) => d.id === id)?.online)
   return (
     <Modal title={review ? "Review rollout" : "New deployment"} close={close}>
       {!models.length || !devices.length ? (
@@ -300,6 +306,7 @@ function Rollout({
       ) : review ? (
         <Submit
           title="Start rollout"
+          disabled={!model || !!unavailable.length}
           action={async () => {
             await post("/deployments", { modelId, devices: selected })
             close()
@@ -312,6 +319,15 @@ function Rollout({
             Canary device <b>{selected[0]}</b>
           </p>
           {selected.length > 1 && <p>After the health check · {selected.slice(1).join(", ")}</p>}
+          {unavailable.length ? (
+            <p role="alert">Remove incompatible devices before deployment. Check {unavailable.join(", ")}.</p>
+          ) : (
+            !!offline.length && (
+              <p role="status">
+                Offline targets ({offline.join(", ")}) must reconnect within the two-minute health check.
+              </p>
+            )
+          )}
           <button type="button" onClick={() => setReview(false)}>
             Edit targets
           </button>
@@ -340,7 +356,7 @@ function Rollout({
               ))}
             </select>
           </label>
-          <p>The first device selected runs the canary.</p>
+          <p>The first device tests the variant. Other devices wait for it to pass.</p>
           <div className="choices">
             {devices.map((d) => (
               <label className="choice" key={d.id}>
@@ -352,7 +368,7 @@ function Rollout({
                     setSelected(e.target.checked ? [...selected, d.id] : selected.filter((id) => id !== d.id))
                   }
                 />
-                {d.name} · {d.id}{" "}
+                {d.name} · {d.id} {!d.online ? "· Offline" : ""}{" "}
                 {model && !d.processors?.includes(model.processor) && <span>(incompatible)</span>}{" "}
                 {selected[0] === d.id && <b>Canary</b>}
               </label>
@@ -384,66 +400,58 @@ export function Deployments({
   const filtered = entries.filter((r) => group === "All" || group === category(r))
   function name(id: string) {
     const m = models.data?.find((m) => m.id === id)
-    return m ? m.name + " v" + m.version : id
+    return m ? m.name + " v" + m.version + " · " + m.processor : id
   }
   return (
     <>
       <header>
         <div>
           <h1>Deployments</h1>
-          <p>Stage a canary and follow the health checks.</p>
         </div>
         {operate && (
           <button className="primary" onClick={() => setDeploy(true)}>
-            <Rocket />
             New deployment
           </button>
         )}
       </header>
       <Message error={models.error || runs.error} />
-      <Metrics
-        items={[
-          [
-            Rocket,
-            "In progress",
-            entries.filter((r) => category(r) === "In progress").length,
-            "Canary and rollout checks",
-          ],
-          [
-            CheckCheck,
-            "Healthy",
-            entries.filter((r) => category(r) === "Healthy").length,
-            "All targets confirmed",
-          ],
-          [
-            RotateCcw,
-            "Rollbacks",
-            entries.filter((r) => category(r) === "Rollbacks").length,
-            "Pending and completed",
-          ],
-        ]}
-      />
+      {!!entries.length && (
+        <Metrics
+          items={[
+            ["In progress", entries.filter((r) => category(r) === "In progress").length],
+            ["Healthy", entries.filter((r) => category(r) === "Healthy").length],
+            ["Rollbacks", entries.filter((r) => category(r) === "Rollbacks").length],
+          ]}
+        />
+      )}
       <section className="op-table">
         <header>
           <h2>Deployment history</h2>
+          {!!runs.dataUpdatedAt && (
+            <small>
+              {filtered.length} of {entries.length} · Updated {date(runs.dataUpdatedAt)}
+            </small>
+          )}
         </header>
-        <Tabs items={["All", "In progress", "Healthy", "Rollbacks"]} selected={group} choose={setGroup} />
+        {!!entries.length && (
+          <Tabs items={["All", "In progress", "Healthy", "Rollbacks"]} selected={group} choose={setGroup} />
+        )}
         {!entries.length ? (
           <Blank
-            icon={Rocket}
-            title={runs.isLoading ? "Loading deployments…" : "No deployments yet."}
+            title={
+              runs.isLoading
+                ? "Loading deployments…"
+                : runs.error
+                  ? "History unavailable"
+                  : "No deployments yet"
+            }
             hint={
               models.data?.length
                 ? "Select a variant and a compatible canary device to start a rollout."
                 : "Register a model before deploying it to a device."
             }
           >
-            {operate && !models.data?.length && (
-              <button onClick={() => go("/models")}>
-                View models
-                <ArrowRight />
-              </button>
-            )}
+            {operate && !models.data?.length && <button onClick={() => go("/models")}>View models</button>}
           </Blank>
         ) : (
           <Rows
@@ -451,7 +459,10 @@ export function Deployments({
             empty="No deployments in this group."
             columns={["Model", "Devices", "Status", "Progress", "Created", ...(operate ? ["Action"] : [])]}
             render={(r) => [
-              <strong>{name(r.modelId)}</strong>,
+              <div>
+                <strong>{name(r.modelId)}</strong>
+                <small>Canary · {r.devices[0]}</small>
+              </div>,
               <details>
                 <summary>
                   {r.devices.length} {r.devices.length === 1 ? "device" : "devices"}
@@ -465,10 +476,11 @@ export function Deployments({
               </details>,
               <span
                 className={
-                  "badge " + (r.status === "HEALTHY" ? "green" : r.status.includes("ROLL") ? "amber" : "")
+                  "op-state " +
+                  (r.status === "HEALTHY" ? "op-low" : r.status.includes("ROLL") ? "op-high" : "")
                 }
               >
-                {r.status}
+                {r.status.toLowerCase().replaceAll("_", " ")}
               </span>,
               <div>
                 {fmt(r.progress, "%")}

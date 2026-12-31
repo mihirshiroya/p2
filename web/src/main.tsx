@@ -55,6 +55,14 @@ function Console({ session }: { session: Session }) {
     window.addEventListener("hashchange", update)
     return () => window.removeEventListener("hashchange", update)
   }, [])
+  useEffect(() => {
+    if (!menu) return
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) setMenu(false)
+    }
+    window.addEventListener("keydown", dismiss)
+    return () => window.removeEventListener("keydown", dismiss)
+  }, [menu])
   const live = useLive()
   const fleet = useRows("/devices", 5000)
   const incidents = useRows("/alerts", 4000)
